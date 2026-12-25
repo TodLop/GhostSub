@@ -1,0 +1,570 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>GhostSub Promo</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  width: 1920px; height: 1080px; overflow: hidden;
+  background: #060914; color: #eef4ff;
+  font-family: -apple-system, "Apple SD Gothic Neo", "Hiragino Sans", "SF Pro Display", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+#bg {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(920px 620px at 18% 14%, rgba(45, 212, 191, .15), transparent 70%),
+    radial-gradient(960px 680px at 84% 86%, rgba(139, 92, 246, .18), transparent 70%),
+    radial-gradient(700px 420px at 50% 96%, rgba(245, 158, 11, .09), transparent 70%);
+}
+.scene { position: absolute; inset: 0; opacity: 0; }
+.cap { position: absolute; left: 0; right: 0; top: 52px; text-align: center; }
+.cap h2 { font-size: 62px; font-weight: 800; letter-spacing: -1.5px; line-height: 1.18; }
+.cap p { margin-top: 12px; font-size: 29px; color: #9ab0cf; font-weight: 500; }
+
+.logo {
+  position: absolute; width: 640px; height: 640px; left: 640px; top: 72px;
+  -webkit-mask-image: radial-gradient(circle, #000 54%, transparent 72%);
+  mask-image: radial-gradient(circle, #000 54%, transparent 72%);
+}
+
+/* Mock macOS Player Window */
+.player {
+  position: absolute; left: 160px; top: 224px; width: 1600px; height: 780px;
+  border-radius: 22px; background: #0e1424;
+  border: 1px solid rgba(255,255,255,.10);
+  box-shadow: 0 40px 100px rgba(0,0,0,.65);
+  overflow: hidden;
+}
+.titlebar {
+  height: 48px; background: #161f35; display: flex; align-items: center;
+  padding: 0 20px; gap: 10px; border-bottom: 1px solid rgba(255,255,255,.06);
+}
+.dot { width: 13px; height: 13px; border-radius: 50%; }
+.dot.r { background: #ff5f56; } .dot.y { background: #ffbd2e; } .dot.g { background: #27c93f; }
+.urlpill {
+  margin-left: 16px; padding: 5px 18px; border-radius: 999px;
+  background: rgba(255,255,255,.06); color: #9ab0cf; font-size: 18px; font-weight: 600;
+}
+.badge-pill {
+  margin-left: auto; padding: 5px 16px; border-radius: 999px;
+  background: rgba(45, 212, 191, .14); border: 1px solid rgba(45, 212, 191, .45);
+  color: #5eead4; font-size: 17px; font-weight: 700;
+}
+
+.video-stage {
+  position: relative; width: 100%; height: 654px;
+  background:
+    radial-gradient(640px 400px at 30% 42%, rgba(99, 102, 241, .22), transparent 70%),
+    radial-gradient(600px 380px at 74% 38%, rgba(45, 212, 191, .16), transparent 70%),
+    linear-gradient(180deg, #111930 0%, #0a0f1f 100%);
+  overflow: hidden;
+}
+.radio-card {
+  position: absolute; left: 90px; top: 68px; width: 660px; padding: 28px 34px;
+  border-radius: 20px; background: rgba(15, 23, 42, .72);
+  border: 1px solid rgba(255,255,255,.10);
+  backdrop-filter: blur(12px);
+}
+.radio-tag {
+  display: inline-block; padding: 4px 12px; border-radius: 999px;
+  background: rgba(244, 63, 94, .2); color: #fda4af; font-size: 15px; font-weight: 800;
+  letter-spacing: .5px;
+}
+.radio-title { margin-top: 12px; font-size: 32px; font-weight: 800; color: #f8fafc; }
+.radio-sub { margin-top: 8px; font-size: 20px; color: #94a3b8; }
+
+.wave-box {
+  position: absolute; right: 90px; top: 72px; width: 660px; height: 176px;
+  border-radius: 20px; background: rgba(10, 16, 30, .75);
+  border: 1px solid rgba(45, 212, 191, .25);
+  display: flex; flex-direction: column; justify-content: center; padding: 18px 26px;
+}
+.wave-label { font-size: 17px; font-weight: 700; color: #5eead4; margin-bottom: 14px; display: flex; justify-content: space-between; }
+.wave-bars { display: flex; align-items: center; gap: 7px; height: 96px; }
+.wave-bars span {
+  flex: 1; border-radius: 999px;
+  background: linear-gradient(180deg, #5eead4, #818cf8);
+  height: 20px;
+}
+
+.yt-controls {
+  height: 78px; background: #0b1020; border-top: 1px solid rgba(255,255,255,.07);
+  padding: 12px 28px; display: flex; flex-direction: column; justify-content: center; gap: 10px;
+}
+.yt-track { width: 100%; height: 7px; border-radius: 999px; background: rgba(255,255,255,.14); position: relative; }
+.yt-fill { height: 100%; border-radius: 999px; background: #ef4444; width: 32%; position: relative; }
+.yt-knob {
+  position: absolute; right: -8px; top: -5px; width: 17px; height: 17px;
+  border-radius: 50%; background: #ef4444; box-shadow: 0 0 12px rgba(239,68,68,.8);
+}
+.yt-row { display: flex; align-items: center; gap: 20px; font-size: 19px; color: #cbd5e1; font-weight: 600; }
+.yt-play {
+  width: 38px; height: 30px; border-radius: 8px; background: rgba(255,255,255,.10);
+  display: flex; align-items: center; justify-content: center; font-size: 18px; color: #fff;
+}
+
+/* Floating GhostSub Overlay Bar */
+.ghostbar {
+  position: absolute;
+  border-radius: 18px;
+  background: rgba(11, 14, 22, .84);
+  border: 1.5px solid rgba(255,255,255,.18);
+  box-shadow: 0 28px 70px rgba(0,0,0,.72), 0 0 0 1px rgba(45,212,191,.10);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.gb-top {
+  height: 38px; padding: 0 12px; display: flex; align-items: center; justify-content: center;
+  position: relative; opacity: 0;
+}
+.gb-close {
+  position: absolute; left: 12px; top: 8px; width: 24px; height: 24px; border-radius: 12px;
+  background: rgba(235, 76, 70, .82); color: #fff; font-size: 14px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center;
+}
+.gb-tools { display: flex; align-items: center; gap: 8px; }
+.gb-dot { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; }
+.gb-chip {
+  padding: 3px 11px; border-radius: 7px; background: rgba(255,255,255,.14);
+  color: #f8fafc; font-size: 14px; font-weight: 700;
+}
+.gb-chip.blue { background: rgba(59, 130, 246, .78); }
+.gb-chip.amber { background: rgba(245, 158, 11, .82); }
+.gb-body {
+  flex: 1; padding: 6px 30px 18px; display: flex; flex-direction: column;
+  justify-content: flex-end; align-items: center; gap: 10px; overflow: hidden;
+}
+.gb-turn { width: 100%; text-align: center; }
+.gb-sep { width: 42%; height: 1px; background: rgba(255,255,255,.12); margin: 0 auto 10px; }
+.gb-tr { font-size: 32px; font-weight: 800; color: #ffffff; line-height: 1.3; text-shadow: 0 2px 6px rgba(0,0,0,.9); }
+.gb-orig { margin-top: 4px; font-size: 21px; font-weight: 500; color: rgba(214,226,244,.86); text-shadow: 0 1px 4px rgba(0,0,0,.85); }
+.gb-turn.old1 .gb-tr { font-size: 27px; opacity: .72; }
+.gb-turn.old1 .gb-orig { font-size: 18px; opacity: .66; }
+.gb-turn.old2 .gb-tr { font-size: 26px; opacity: .52; }
+.gb-turn.old2 .gb-orig { font-size: 17px; opacity: .48; }
+.gb-turn.partial .gb-tr, .gb-turn.partial .gb-orig { opacity: .76; }
+
+.gb-latest {
+  position: absolute; right: 20px; bottom: 14px; padding: 5px 14px; border-radius: 999px;
+  background: rgba(59, 130, 246, .92); color: #fff; font-size: 16px; font-weight: 800;
+  box-shadow: 0 6px 18px rgba(0,0,0,.45); opacity: 0;
+}
+.unlock-pill {
+  position: absolute; width: 36px; height: 36px; border-radius: 18px;
+  background: rgba(245, 140, 30, .94); border: 1.5px solid rgba(255,255,255,.4);
+  box-shadow: 0 8px 24px rgba(245,140,30,.45);
+  display: flex; align-items: center; justify-content: center; font-size: 17px; color: #fff;
+  opacity: 0;
+}
+
+/* Scene 4 Architecture Cards */
+.arch-grid {
+  position: absolute; left: 100px; right: 100px; top: 245px;
+  display: flex; align-items: stretch; justify-content: space-between; gap: 26px;
+}
+.arch-card {
+  flex: 1; border-radius: 22px; padding: 30px 28px;
+  background: rgba(16, 23, 42, .88);
+  border: 1.5px solid rgba(255,255,255,.11);
+  box-shadow: 0 26px 60px rgba(0,0,0,.5);
+}
+.arch-kicker { font-size: 16px; font-weight: 800; letter-spacing: 1px; color: #5eead4; text-transform: uppercase; }
+.arch-title { margin-top: 10px; font-size: 32px; font-weight: 800; color: #fff; }
+.arch-desc { margin-top: 12px; font-size: 20px; line-height: 1.5; color: #9fb3cf; }
+.model-list { margin-top: 22px; display: flex; flex-direction: column; gap: 11px; }
+.m-item {
+  padding: 12px 16px; border-radius: 12px; background: rgba(255,255,255,.05);
+  border: 1px solid rgba(255,255,255,.08); font-size: 19px; font-weight: 700; color: #cbd5e1;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.m-item.active {
+  background: rgba(45, 212, 191, .16); border-color: rgba(45, 212, 191, .65); color: #fff;
+}
+.m-item.active-amber {
+  background: rgba(245, 158, 11, .16); border-color: rgba(245, 158, 11, .68); color: #fff;
+}
+.m-item span { font-size: 15px; font-weight: 600; color: #94a3b8; }
+.m-item.active span { color: #5eead4; }
+.m-item.active-amber span { color: #fcd34d; }
+
+.metrics-row {
+  position: absolute; left: 100px; right: 100px; bottom: 86px;
+  display: flex; gap: 24px;
+}
+.metric {
+  flex: 1; border-radius: 18px; padding: 22px 26px; text-align: center;
+  background: rgba(15, 23, 42, .85); border: 1px solid rgba(255,255,255,.10);
+}
+.metric .val { font-size: 46px; font-weight: 900; letter-spacing: -1px; color: #5eead4; }
+.metric .val.amber { color: #fbbf24; }
+.metric .val.violet { color: #c4b5fd; }
+.metric .lbl { margin-top: 6px; font-size: 19px; font-weight: 600; color: #9fb3cf; }
+
+canvas { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div id="stage"></div>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<script>
+const langParam = new URLSearchParams(location.search).get('lang') || 'ko';
+const LANG = langParam === 'en' ? 1 : (langParam === 'ja' ? 2 : 0);
+const T = (ko, en, ja) => LANG === 1 ? en : (LANG === 2 ? ja : ko);
+
+const stage = document.getElementById('stage');
+const ctx = document.getElementById('cv').getContext('2d');
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smooth = (p) => p * p * (3 - 2 * p);
+const seg = (t, a, b, e = smooth) => e(clamp((t - a) / (b - a)));
+const $ = (id) => document.getElementById(id);
+
+function cap(h, p) { return `<div class="cap"><h2>${h}</h2><p>${p}</p></div>`; }
+
+// Crisp macOS pointer cursor + click ripple drawn on canvas
+function drawCursor(x, y, clickT, alpha = 1) {
+  if (alpha <= 0.01) return;
+  if (clickT >= 0 && clickT < 0.55) {
+    const r = 12 + clickT * 90;
+    ctx.save();
+    ctx.globalAlpha = alpha * (1 - clickT / 0.55) * 0.85;
+    ctx.lineWidth = 5 * (1 - clickT / 0.55) + 1;
+    ctx.strokeStyle = '#5eead4';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
+  ctx.beginPath();
+  ctx.moveTo(0, 0); ctx.lineTo(0, 34); ctx.lineTo(9, 26); ctx.lineTo(16, 40);
+  ctx.lineTo(22, 37); ctx.lineTo(15, 23); ctx.lineTo(26, 23); ctx.closePath();
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.lineWidth = 2.2; ctx.strokeStyle = '#0f172a'; ctx.stroke();
+  ctx.restore();
+}
+
+function interpPath(path, t) {
+  if (t <= path[0][0]) return [path[0][1], path[0][2]];
+  for (let i = 1; i < path.length; i++) {
+    const [t0, x0, y0] = path[i - 1], [t1, x1, y1] = path[i];
+    if (t <= t1) {
+      const p = smooth((t - t0) / (t1 - t0));
+      return [x0 + (x1 - x0) * p, y0 + (y1 - y0) * p];
+    }
+  }
+  const last = path[path.length - 1];
+  return [last[1], last[2]];
+}
+
+function playerShell(id, extraStage, fillPctId, playBtnId) {
+  const bars = Array.from({ length: 28 }, (_, i) => `<span id="${id}_w${i}"></span>`).join('');
+  return `
+  <div class="player">
+    <div class="titlebar">
+      <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+      <div class="urlpill">youtube.com · Live Radio Stream</div>
+      <div class="badge-pill">Core Audio Process Tap · No BlackHole</div>
+    </div>
+    <div class="video-stage">
+      <div class="radio-card">
+        <span class="radio-tag">LIVE AUDIO</span>
+        <div class="radio-title">${T('일본어 라디오 · 유튜브 스트림', 'Japanese Radio & YouTube Stream', 'ライブ配信・ラジオ音声')}</div>
+        <div class="radio-sub">${T('가상 드라이버 없이 시스템 사운드 직접 캡처', 'Direct macOS system audio capture — zero virtual drivers', '仮想ドライバ不要で macOS システム音声を直接キャプチャ')}</div>
+      </div>
+      <div class="wave-box">
+        <div class="wave-label"><span>16kHz PCM · Silero VAD</span><span>MLX GPU ACTIVE</span></div>
+        <div class="wave-bars">${bars}</div>
+      </div>
+      ${extraStage}
+    </div>
+    <div class="yt-controls">
+      <div class="yt-track"><div class="yt-fill" id="${fillPctId}"><div class="yt-knob"></div></div></div>
+      <div class="yt-row">
+        <div class="yt-play" id="${playBtnId}">▶</div>
+        <span>12:41 / 38:15</span>
+        <span style="margin-left:auto;color:#64748b">1080p60 · Fullscreen Ready</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function animateWaves(prefix, t) {
+  for (let i = 0; i < 28; i++) {
+    const el = $(`${prefix}_w${i}`);
+    if (!el) continue;
+    const h = 14 + Math.abs(Math.sin(t * 7.5 + i * 0.55) * Math.cos(t * 3.1 + i * 0.25)) * 78;
+    el.style.height = `${h.toFixed(1)}px`;
+  }
+}
+
+const scenes = [];
+const scene = (d, html, draw) => {
+  const el = document.createElement('div');
+  el.className = 'scene';
+  el.innerHTML = html;
+  stage.appendChild(el);
+  scenes.push({ d, el, draw });
+};
+
+// ── Scene 0: Intro (4.0s) ──────────────────────────────────────────────
+scene(4.0, `
+  <img class="logo" id="s0_logo" src="logo.jpg">
+  <div class="cap" id="s0_cap" style="top:730px">
+    <h2 style="font-size:108px;letter-spacing:-3px">GhostSub</h2>
+    <p style="font-size:35px;margin-top:16px">${T('유령처럼 조용하고, 올빼미처럼 예민한 100% 로컬 macOS 번역 자막 바', 'Silent as a ghost, sharp as an owl — 100% local macOS live subtitles', '幽霊のように静かに、フクロウのように鋭い 100% ローカル翻訳字幕バー')}</p>
+  </div>
+`, (t) => {
+  $('s0_logo').style.opacity = seg(t, 0, 1.0);
+  $('s0_logo').style.transform = `scale(${1.06 - 0.06 * seg(t, 0, 4.0)})`;
+  $('s0_cap').style.opacity = seg(t, 0.7, 1.5);
+  $('s0_cap').style.transform = `translateY(${(1 - seg(t, 0.7, 1.5)) * 24}px)`;
+});
+
+// ── Scene 1: Zero-Driver Tap & Sub-Second Streaming (7.0s) ─────────────
+const S1_JA1 = '番組は文化放送ショッピングウェブサイトまで。';
+const S1_TR1 = T('방송은 문화방송 쇼핑 웹사이트에서 진행됩니다.', 'Visit the Bunka Hoso shopping website for details.', '番組は文化放送ショッピングウェブサイトまで。');
+const S1_JA2 = 'ゲストに漫画家の先生をお迎えします。';
+const S1_TR2 = T('게스트로 만화가 선생님을 모십니다.', 'Welcoming our guest manga artist to the show.', 'ゲストに漫画家の先生をお迎えします。');
+
+scene(7.0,
+  cap(
+    T('가상 드라이버 없이, 0.2초부터 번역 스트리밍', 'Zero virtual drivers. Sub-second translation streaming.'),
+    T('원문은 105ms로 먼저 뜨고, 한국어 번역이 실시간으로 흘러나옵니다', 'Live STT in 105ms, followed by KV-cached streaming translation (~0.2s TTFT)', 'STT 105ms で原文を即表示、KV キャッシュ翻訳が 0.2 秒からストリーミング')
+  ) + playerShell('s1', `
+    <div class="ghostbar" id="s1_bar" style="left:210px;bottom:34px;width:1180px;height:178px">
+      <div class="gb-body" style="padding-top:18px">
+        <div class="gb-turn" id="s1_t1">
+          <div class="gb-tr" id="s1_tr1"></div>
+          <div class="gb-orig" id="s1_ja1"></div>
+        </div>
+      </div>
+    </div>
+  `, 's1_fill', 's1_play'),
+(t, a) => {
+  animateWaves('s1', t);
+  $('s1_fill').style.width = `${30 + t * 2.2}%`;
+
+  // Animated glowing flow line from wave-box down to GhostSub bar
+  ctx.save();
+  ctx.globalAlpha = a * 0.75;
+  ctx.strokeStyle = '#5eead4';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([12, 12]);
+  ctx.lineDashOffset = -t * 110;
+  ctx.beginPath();
+  ctx.moveTo(1320, 520);
+  ctx.bezierCurveTo(1320, 620, 1080, 610, 960, 720);
+  ctx.stroke();
+  ctx.restore();
+
+  if (t < 3.6) {
+    const jaN = Math.floor(seg(t, 0.2, 1.5, v => v) * S1_JA1.length);
+    const trN = Math.floor(seg(t, 1.7, 2.7, v => v) * S1_TR1.length);
+    $('s1_ja1').textContent = S1_JA1.slice(0, jaN);
+    $('s1_tr1').textContent = trN > 0 ? S1_TR1.slice(0, trN) : (jaN > 0 ? S1_JA1.slice(0, jaN) : '');
+    $('s1_ja1').style.display = trN > 0 ? 'block' : 'none';
+    $('s1_t1').className = trN < S1_TR1.length ? 'gb-turn partial' : 'gb-turn';
+  } else {
+    const u = t - 3.6;
+    const jaN = Math.floor(seg(u, 0.15, 1.4, v => v) * S1_JA2.length);
+    const trN = Math.floor(seg(u, 1.6, 2.6, v => v) * S1_TR2.length);
+    $('s1_ja1').textContent = S1_JA2.slice(0, jaN);
+    $('s1_tr1').textContent = trN > 0 ? S1_TR2.slice(0, trN) : (jaN > 0 ? S1_JA2.slice(0, jaN) : '');
+    $('s1_ja1').style.display = trN > 0 ? 'block' : 'none';
+    $('s1_t1').className = trN < S1_TR2.length ? 'gb-turn partial' : 'gb-turn';
+  }
+});
+
+// ── Scene 2: Resize + 100-Turn Scroll History (6.0s) ───────────────────
+scene(6.0,
+  cap(
+    T('펼치면 과거 턴, 스크롤하면 최근 100턴까지', 'Resize for multi-turn context. Scroll up to 100 turns.'),
+    T('늦게 도착한 번역도 놓치지 않고, 디스크 저장 없는 100% 메모리 일회성 기록', 'Late translations attach safely · 100% in-memory, zero disk writes', '遅れて届く翻訳も取りこぼさず、ディスク非保存の完全メモリ履歴')
+  ) + playerShell('s2', `
+    <div class="ghostbar" id="s2_bar" style="left:210px;bottom:34px;width:1180px;height:178px">
+      <div style="flex:1;overflow:hidden;position:relative;display:flex;flex-direction:column;justify-content:flex-end">
+      <div class="gb-body" id="s2_body" style="padding:14px 30px 18px;flex:none">
+        <div class="gb-turn old2" id="s2_rpre">
+          <div class="gb-tr">${T('방송은 문화방송 쇼핑 웹사이트에서 진행됩니다.', 'Visit the Bunka Hoso shopping website for details.', '番組は文化放送ショッピングウェブサイトまで。')}</div>
+          <div class="gb-orig">番組は文化放送ショッピングウェブサイトまで。</div>
+        </div>
+        <div class="gb-turn old2" id="s2_r0">
+          <div class="gb-sep"></div>
+          <div class="gb-tr">${T('12월 25일 금요일 밤 10시부터 진행되는 특집 방송', 'Friday night 10 PM special broadcast episode', '12月25日金曜夜10時からの特集放送')}</div>
+          <div class="gb-orig">12月25日金曜日夜10時からのeコミックジャムは</div>
+        </div>
+        <div class="gb-turn old1" id="s2_r1">
+          <div class="gb-sep"></div>
+          <div class="gb-tr">${T('현재 화제의 만화 990호실을 집중 소개합니다.', 'Featuring a deep dive into hit manga Room 990.', '今話題の漫画「990号室」を大特集！')}</div>
+          <div class="gb-orig">今話題の漫画「990号室」を大特集！</div>
+        </div>
+        <div class="gb-turn" id="s2_r2">
+          <div class="gb-sep"></div>
+          <div class="gb-tr">${T('게스트로 만화가 선생님을 모시고 제작 비화를 듣습니다.', 'Our guest manga creator shares behind-the-scenes stories.', 'ゲストの漫画家先生から制作秘話を伺います。')}</div>
+          <div class="gb-orig">ゲストに漫画家の先生をお迎えして制作秘話を伺います。</div>
+        </div>
+      </div>
+      </div>
+      <div class="gb-latest" id="s2_latest">${T('↓ 최신', '↓ Latest', '↓ 最新')}</div>
+    </div>
+  `, 's2_fill', 's2_play'),
+(t, a) => {
+  animateWaves('s2', t);
+  $('s2_fill').style.width = `${46 + t * 1.8}%`;
+
+  // 0.6s -> 2.1s: drag top edge up from 178px -> 390px
+  const grow = seg(t, 0.6, 2.1);
+  const h = 178 + grow * 212;
+  $('s2_bar').style.height = `${h.toFixed(1)}px`;
+
+  // 2.6s -> 4.2s: scroll up smoothly to reveal older turns, show ↓ Latest pill, then click to snap back
+  const scrollUp = seg(t, 2.6, 3.6) * (1 - seg(t, 4.7, 5.15));
+  $('s2_body').style.transform = `translateY(${(scrollUp * 112).toFixed(1)}px)`;
+  $('s2_latest').style.opacity = seg(t, 3.0, 3.35) * (1 - seg(t, 4.7, 4.95));
+
+  const path = [
+    [0.0, 960, 740],
+    [0.6, 960, 748],
+    [2.1, 960, 536],
+    [2.8, 960, 680],
+    [4.4, 1480, 868],
+    [6.0, 1480, 868],
+  ];
+  const [cx, cy] = interpPath(path, t);
+  const clickT = (t >= 4.65) ? (t - 4.65) : -1;
+  drawCursor(cx, cy, clickT, a * seg(t, 0.1, 0.4));
+});
+
+// ── Scene 3: Hover Toolbar & Click-Through Lock (6.0s) ─────────────────
+scene(6.0,
+  cap(
+    T('마우스 올리면 툴바, 잠그면 뒤쪽 영상까지 클릭 통과', 'Hover for controls. Lock to click straight through.'),
+    T('우측 상단 주황색 자물쇠 버튼으로 제자리에서 즉시 잠금 해제', 'Click-through lock lets you control YouTube underneath — unlock in place anytime', 'クリック透過ロック中も背面の動画を操作可能。右上の鍵アイコンで即解除')
+  ) + playerShell('s3', `
+    <div class="ghostbar" id="s3_bar" style="left:210px;bottom:34px;width:1180px;height:192px">
+      <div class="gb-top" id="s3_top">
+        <div class="gb-close">✕</div>
+        <div class="gb-tools">
+          <div class="gb-dot"></div>
+          <div class="gb-chip">${T('일시정지', 'Pause', '一時停止')}</div>
+          <div class="gb-chip">JA ▾</div>
+          <div class="gb-chip blue">${T('번역 ON', 'Translate ON', '翻訳 ON')}</div>
+          <div class="gb-chip">${T('한+원', 'Dual', '二段')}</div>
+          <div class="gb-chip">A-</div>
+          <div class="gb-chip">A+</div>
+          <div class="gb-chip" id="s3_lockchip">🔓</div>
+        </div>
+      </div>
+      <div class="gb-body" style="padding-top:4px">
+        <div class="gb-turn">
+          <div class="gb-tr">${T('화면 포커스를 뺏지 않고, 영상 위에서 조용히 동작합니다.', 'Never steals focus — floats effortlessly over fullscreen video.', 'フォーカスを奪わず、フルスクリーン動画の上で静かに動作。')}</div>
+          <div class="gb-orig">画面のフォーカスを奪わず、動画の上で静かに動作します。</div>
+        </div>
+      </div>
+    </div>
+    <div class="unlock-pill" id="s3_pill" style="left:1346px;bottom:184px">🔒</div>
+  `, 's3_fill', 's3_play'),
+(t, a) => {
+  animateWaves('s3', t);
+  const locked = t >= 1.95 && t < 4.85;
+  const hoverToolbar = (t >= 0.4 && t < 1.95) || (t >= 4.95);
+  $('s3_top').style.opacity = hoverToolbar ? 1 : 0;
+  $('s3_pill').style.opacity = locked ? 1 : 0;
+  $('s3_bar').style.borderColor = locked ? 'rgba(245,158,11,.35)' : 'rgba(255,255,255,.18)';
+
+  // Video play button reacts when cursor clicks THROUGH the locked subtitle bar at t=3.35!
+  const clickedThrough = t >= 3.35;
+  $('s3_fill').style.width = clickedThrough ? `${68 + (t - 3.35) * 2}%` : '44%';
+  $('s3_play').style.background = clickedThrough ? 'rgba(45,212,191,.35)' : 'rgba(255,255,255,.10)';
+
+  const path = [
+    [0.0, 960, 620],
+    [0.6, 1158, 724],
+    [1.9, 1158, 724], // clicks 🔓 dead center at 1.95
+    [3.25, 1120, 950], // clicks through onto YouTube timeline at 3.35
+    [4.75, 1524, 728], // clicks orange 🔒 pill dead center at 4.85
+    [6.0, 1524, 728],
+  ];
+  const [cx, cy] = interpPath(path, t);
+  let clickT = -1;
+  if (t >= 1.95 && t < 2.6) clickT = t - 1.95;
+  else if (t >= 3.35 && t < 4.0) clickT = t - 3.35;
+  else if (t >= 4.85 && t < 5.5) clickT = t - 4.85;
+  drawCursor(cx, cy, clickT, a * seg(t, 0.1, 0.35));
+});
+
+// ── Scene 4: Pluggable ~/Models & M4 Performance (6.0s) ────────────────
+scene(6.0,
+  cap(
+    T('원하는 로컬 MLX 모델로 자유롭게 교체', 'Swap any local MLX model effortlessly.'),
+    T('공유 허브 ~/Models · 팬리스 MacBook Air (M4) 실측 성능', 'Shared ~/Models hub · Measured on fanless MacBook Air (M4 · 32 GB)', '共有ハブ ~/Models · ファンレス MacBook Air (M4) 実測値')
+  ) + `
+  <div class="arch-grid" id="s4_grid">
+    <div class="arch-card">
+      <div class="arch-kicker">01 · Voice Gate</div>
+      <div class="arch-title">Silero VAD</div>
+      <div class="arch-desc">${T('무음·BGM 구간에서는 MLX GPU를 완전히 재워 발열과 배터리 소모를 차단합니다.', 'Keeps the Apple GPU completely idle during silence and BGM.', '無音・BGM区間は GPU を完全休止し、発熱と電力消費を抑制。')}</div>
+      <div class="model-list">
+        <div class="m-item active">silero-vad <span>2 MB · MIT</span></div>
+      </div>
+    </div>
+    <div class="arch-card">
+      <div class="arch-kicker">02 · Pluggable STT</div>
+      <div class="arch-title">mlx-audio</div>
+      <div class="arch-desc">${T('메뉴바 클릭 한 번 또는 config.py 한 줄로 원하는 로컬 STT 모델로 교체합니다.', 'Switch models live from the menu bar or register any MLX STT in config.py.', 'メニューバーから即時切替。config.py で任意の MLX STT を追加可能。')}</div>
+      <div class="model-list">
+        <div class="m-item active" id="s4_stt1">Cohere Transcribe 2.0 Nano <span>940 MB · Apache-2.0</span></div>
+        <div class="m-item" id="s4_stt2">Cohere Transcribe 2.0 2B <span>4.0 GB · High-Acc</span></div>
+        <div class="m-item">Custom MLX STT (e.g. Qwen3-ASR) <span>~/Models/stt/</span></div>
+      </div>
+    </div>
+    <div class="arch-card">
+      <div class="arch-kicker">03 · Pluggable Translator</div>
+      <div class="arch-title">mlx-lm</div>
+      <div class="arch-desc">${T('KV 캐시 + 토큰 스트리밍. 번역 OFF 시 모델을 즉시 언로드해 메모리를 반환합니다.', 'KV prefix cache + token streaming. Instant memory unload when toggled OFF.', 'KV キャッシュ＋ストリーミング。翻訳 OFF で即アンロードしてメモリ解放。')}</div>
+      <div class="model-list">
+        <div class="m-item active-amber">TranslateGemma 4B (4-bit) <span>2.1 GB · Gemma</span></div>
+        <div class="m-item">Custom MLX Translator LLM <span>~/Models/translate/</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="metrics-row" id="s4_metrics">
+    <div class="metric"><div class="val">105 ms</div><div class="lbl">${T('STT 평균 지연', 'Avg STT Latency', 'STT 平均遅延')}</div></div>
+    <div class="metric"><div class="val amber">~0.2 s</div><div class="lbl">${T('번역 첫 글자 (TTFT)', 'Translation TTFT', '翻訳 初回表示')}</div></div>
+    <div class="metric"><div class="val violet">39.1%</div><div class="lbl">${T('연속 발화 GPU 점유', 'M4 GPU Duty Cycle', '連続発話 GPU 稼働率')}</div></div>
+    <div class="metric"><div class="val">$0</div><div class="lbl">${T('100% 로컬 · MIT 라이선스', '100% Offline · MIT', '完全ローカル · MIT')}</div></div>
+  </div>
+`, (t) => {
+  $('s4_grid').style.opacity = seg(t, 0.1, 0.8);
+  $('s4_grid').style.transform = `translateY(${(1 - seg(t, 0.1, 0.8)) * 22}px)`;
+  $('s4_metrics').style.opacity = seg(t, 0.8, 1.5);
+  $('s4_metrics').style.transform = `translateY(${(1 - seg(t, 0.8, 1.5)) * 20}px)`;
+  // Briefly highlight live STT swap mid-scene
+  const swap = t >= 2.2 && t < 4.0;
+  $('s4_stt1').className = swap ? 'm-item' : 'm-item active';
+  $('s4_stt2').className = swap ? 'm-item active' : 'm-item';
+});
+
+let acc = 0;
+for (const s of scenes) { s.start = acc; acc += s.d; }
+window.DURATION = acc;
+
+window.seek = (t) => {
+  ctx.clearRect(0, 0, 1920, 1080);
+  for (const s of scenes) {
+    const local = t - s.start;
+    const fadeIn = seg(local, 0, 0.35);
+    const fadeOut = 1 - seg(local, s.d - 0.35, s.d);
+    const alpha = (local >= 0 && local <= s.d) ? Math.min(fadeIn, fadeOut) : 0;
+    s.el.style.opacity = alpha.toFixed(3);
+    if (alpha > 0.005) s.draw(local, alpha);
+  }
+};
+window.seek(0.1);
+</script>
+</body>
+</html>

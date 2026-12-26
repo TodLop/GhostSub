@@ -30,7 +30,7 @@
 - **Click-Through Lock (`🔓 → 🔒`)**: Lock the subtitle bar to pass all mouse clicks straight through to video controls underneath, while a tiny clickable `🔒` pill at the top-right corner lets you unlock in place anytime.
 - **Scrollable 100-Turn Ephemeral History**: Scroll up with trackpad/wheel to re-read late-arriving translations (up to 100 turns) with smart auto-scroll pause and a `↓ Latest` jump button. **100% in-memory** — nothing is ever written to disk.
 - **Pluggable Local MLX Models (`~/Models`)**: Swap STT and translation models freely without changing the UI or audio stack. Models live in a single shared directory (`~/Models`, overridable via `AI_MODELS_DIR`) so multiple local AI projects share weights with zero duplication.
-- **Fanless Apple Silicon Friendly**: `Silero VAD` keeps the GPU completely idle during silence/BGM, while KV-cached prefix reuse and token streaming keep latency sub-second on a fanless MacBook Air.
+- **16 GB Mac mini & Fanless MacBook Ready**: `Silero VAD` runs in pure NumPy on CPU (`0.162 ms/frame`, zero GPU wakeups and zero MLX thread contention), MLX Metal cache limits + idle/pause auto-unload free memory automatically, and the built-in **16 GB Preset** (`Cohere Nano 8-bit` + `HY-MT 1.8B 4-bit`) cuts active RAM to **~1.9 GB**.
 
 ---
 
@@ -41,12 +41,15 @@ GhostSub decouples **Audio Capture (Swift)**, **VAD (`Silero VAD`)**, **STT (`ml
 ```text
 ~/Models/                         # Shared local model hub (override via AI_MODELS_DIR)
 ├── audio/
-│   └── silero-vad/               # ~2 MB  · Silence/BGM gating (GPU idle when quiet)
+│   └── silero-vad/               # ~2 MB   · Silence/BGM gating (runs on CPU stream; GPU idle when quiet)
 ├── stt/
-│   ├── cohere-transcribe-2.0-nano-bf16/   # ~940 MB · Default ultra-fast STT
+│   ├── cohere-transcribe-2.0-nano-8bit/   # ~542 MB · 16 GB Mac recommended ultra-light STT
+│   ├── cohere-transcribe-2.0-nano-bf16/   # ~899 MB · Standard BF16 fast STT
 │   └── cohere-transcribe-2.0-bf16/        # ~4.0 GB · High-accuracy 2B option (live switchable)
 └── translate/
-    └── translategemma-4b-it-4bit/         # ~2.1 GB · Default JA/EN -> KO translator (ON/OFF toggle)
+    ├── HY-MT1.5-1.8B-4bit/                # ~970 MB · 16 GB ultra-light dedicated translator (non-gated)
+    ├── Qwen3-1.7B-4bit/                   # ~1.0 GB · Apache-2.0 ultra-light alternative (non-gated)
+    └── translategemma-4b-it-4bit/         # ~2.1 GB · High-quality 4B translator (gated; ON/OFF toggle)
 ```
 
 ### Adding or Swapping Any MLX Model
@@ -66,7 +69,8 @@ Benchmarked on 15 seconds of continuous rapid Japanese broadcast speech (`cohere
 | **Translation Time-to-First-Token (TTFT)** | **176 – 288 ms** |
 | **Translation Average / Max Completion** | **558 ms** / 750 ms |
 | **Total MLX GPU Duty Cycle (non-stop speech)** | **39.1%** *(5.86s compute / 15.0s audio)* |
-| **Peak Unified Memory (STT + Translate)** | **~3.5 GB** *(~1.1 GB STT-only)* |
+| **Peak Unified Memory (32 GB Standard Preset)** | **~3.6 GB** *(~1.1 GB STT-only / idle auto-sleep)* |
+| **Active Unified Memory (16 GB Preset · Nano 8-bit + HY-MT 1.8B)** | **~1.78 GB** *(peak ~1.96 GB, -51% vs Standard)* |
 | **Cloud / API Cost** | **$0 (100% Offline)** |
 
 ---
@@ -88,21 +92,32 @@ uv pip install --python .venv/bin/python -e .
 
 ### 2. Download Local Models into `~/Models`
 ```bash
-# Required: Silero VAD (2 MB) + Cohere Transcribe 2.0 Nano (~940 MB)
-.venv/bin/python scripts/setup_models.py
+# Option A (Recommended for 16 GB Mac mini / MacBook — ~1.5 GB total, no HF login required):
+.venv/bin/python scripts/setup_models.py --preset 16gb
 
-# Optional (for real-time translation): TranslateGemma 4B 4-bit (~2.1 GB)
+# Option B (Auto-detect Mac RAM: <=18 GB -> 16gb preset, >18 GB -> standard):
+.venv/bin/python scripts/setup_models.py --preset auto
+
+# Option C (Standard high-quality TranslateGemma 4B — requires HF login & Gemma license):
 # 1) Accept the Gemma license at https://huggingface.co/google/translategemma-4b-it
 # 2) Authenticate once and download:
 .venv/bin/hf auth login
-.venv/bin/python scripts/setup_models.py --with-translate
-```
-*(GhostSub also works immediately in STT-only mode without installing a translation model.)*
+.venv/bin/python scripts/setup_models.py --preset standard --with-translate
 
-### 3. Build & Launch Native macOS App
+# Check installed models & disk usage anytime:
+.venv/bin/python scripts/setup_models.py --list
+```
+*(GhostSub also works immediately in STT-only mode without installing a translation model. First-time launch on <=18 GB Macs automatically defaults to the 16 GB preset; switch presets live anytime from the menu bar.)*
+
+### 3. Build & Install Native macOS App
 ```bash
+# Build locally into build/GhostSub.app
 ./scripts/build_app.sh
 open build/GhostSub.app
+
+# Or build and install directly to /Applications/GhostSub.app
+./scripts/build_app.sh --install
+open -a GhostSub
 ```
 
 On first launch, grant **System Audio Recording** permission under:
@@ -157,5 +172,7 @@ GhostSub/
 | Model | Role | Upstream License |
 | :--- | :--- | :--- |
 | `mlx-community/silero-vad` | Voice Activity Detection | **MIT License** |
-| `mlx-community/cohere-transcribe-2.0-nano-bf16` / `2.0-bf16` | Speech-to-Text (STT) | **Apache-2.0 License** |
-| `mlx-community/translategemma-4b-it-4bit` (`google/translategemma-4b-it`) | Neural Translation | **Gemma Terms of Use** *(gated; user acceptance required)* |
+| `mlx-community/cohere-transcribe-2.0-nano-8bit` / `nano-bf16` / `2.0-bf16` | Speech-to-Text (STT) | **Apache-2.0 License** |
+| `mlx-community/translategemma-4b-it-4bit` (`google/translategemma-4b-it`) | Neural Translation (4B) | **Gemma Terms of Use** *(gated; user acceptance required)* |
+| `mlx-community/HY-MT1.5-1.8B-4bit` (`tencent/HY-MT1.5-1.8B`) | Lightweight Translation (1.8B) | **Tencent HY Community License / CC-BY-NC-ND 4.0** *(non-commercial / regional terms apply)* |
+| `mlx-community/Qwen3-1.7B-4bit` (`Qwen/Qwen3-1.7B`) | Lightweight Translation Alternative (1.7B) | **Apache-2.0 License** |

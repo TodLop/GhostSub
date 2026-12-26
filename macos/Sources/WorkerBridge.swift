@@ -15,7 +15,13 @@ struct WorkerEvent {
     var translateInstalled: Bool? { raw["translate_installed"] as? Bool }
     var translateEnabled: Bool? { raw["translate_enabled"] as? Bool }
     var sttModel: String? { raw["stt_model"] as? String }
+    var translateModel: String? { raw["translate_model"] as? String }
+    var installedSttModels: [String]? { raw["installed_stt_models"] as? [String] }
+    var installedTranslateModels: [String]? { raw["installed_translate_models"] as? [String] }
     var language: String? { raw["language"] as? String }
+    var targetLanguage: String? { raw["target_language"] as? String }
+    var profile: String? { raw["profile"] as? String }
+    var segmentationMode: String? { raw["segmentation_mode"] as? String }
 }
 
 /// Manages the local Python MLX worker process and framed stdin/stdout IPC.
@@ -53,7 +59,10 @@ final class WorkerBridge: @unchecked Sendable {
         language: String,
         targetLanguage: String,
         sttModel: String,
-        translateEnabled: Bool
+        translateModel: String,
+        translateEnabled: Bool,
+        profile: String = "standard",
+        segmentationMode: String = "sentence"
     ) {
         stop()
         isStopping = false
@@ -76,8 +85,11 @@ final class WorkerBridge: @unchecked Sendable {
         var args = [
             "-u", "-m", "engine.worker",
             "--stt-model", sttModel,
+            "--translate-model", translateModel,
             "--language", language,
             "--target-language", targetLanguage,
+            "--profile", profile,
+            "--segmentation-mode", segmentationMode,
         ]
         if !translateEnabled {
             args.append("--no-translate")

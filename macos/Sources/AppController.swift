@@ -1,7 +1,17 @@
 import AppKit
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
+    private static let supportedTargetLanguages: [(code: String, title: String)] = [
+        ("ko", "한국어 (KO)"),
+        ("en", "영어 (EN)"),
+        ("ja", "일본어 (JA)"),
+        ("zh", "중국어 (ZH)"),
+        ("es", "스페인어 (ES)"),
+        ("fr", "프랑스어 (FR)"),
+        ("de", "독일어 (DE)"),
+    ]
+
     private let defaults = UserDefaults.standard
     private let opacitySteps: [CGFloat] = [0.72, 0.50, 0.88, 0.0]
     private let maxHistoryEntries = 100
@@ -10,6 +20,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: SubtitlePanel!
     private var unlockPill: UnlockPillPanel!
     private var overlayView: SubtitleOverlayView!
+    private var settingsPopover: NSPopover!
+    private var settingsVC: SettingsPopoverViewController!
 
     private let audioTap = AudioTapCapture()
     private let worker = WorkerBridge()
@@ -18,8 +30,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var language: String = "ja"
     private var targetLanguage: String = "ko"
     private var sttModel: String = "cohere-nano"
+    private var translateModel: String = "translategemma-4b"
+    private var performanceProfile: String = "standard"
+    private var segmentationMode: String = "sentence"
+    private var autoPresetEnabled: Bool = true
     private var translateEnabled: Bool = true
     private var translateInstalled: Bool = false
+    private var installedSttModels: Set<String> = []
+    private var installedTranslateModels: Set<String> = []
     private var displayMode: SubtitleDisplayMode = .dual
     private var fontSize: CGFloat = 24
     private var opacityIndex: Int = 0
@@ -32,9 +50,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // Menu items needing dynamic updates
     private var lockMenuItem: NSMenuItem!
     private var pauseMenuItem: NSMenuItem!
+    private var hardwareInfoMenuItem: NSMenuItem!
+    private var preset16GBMenuItem: NSMenuItem!
+    private var preset32GBMenuItem: NSMenuItem!
     private var translateMenuItem: NSMenuItem!
+    private var translateGemmaMenuItem: NSMenuItem!
+    private var translateHyMtMenuItem: NSMenuItem!
+    private var translateQwen3MenuItem: NSMenuItem!
+    private var nano8bitModelMenuItem: NSMenuItem!
     private var nanoModelMenuItem: NSMenuItem!
     private var fullModelMenuItem: NSMenuItem!
+    private var standardProfileMenuItem: NSMenuItem!
+    private var ecoProfileMenuItem: NSMenuItem!
+    private var sentenceModeMenuItem: NSMenuItem!
+    private var fastModeMenuItem: NSMenuItem!
+    private var targetLangMenuItems: [String: NSMenuItem] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         loadPreferences()
@@ -50,10 +80,39 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         worker.stop()
     }
 
+    private var systemRamGB: Double {
+        Double(ProcessInfo.processInfo.physicalMemory) / Double(1024 * 1024 * 1024)
+    }
+
+    private var isLowMemoryMac: Bool {
+        systemRamGB <= 18.0
+    }
+
     private func loadPreferences() {
+        if defaults.object(forKey: "autoPresetEnabled") != nil {
+            autoPresetEnabled = defaults.bool(forKey: "autoPresetEnabled")
+        } else {
+            autoPresetEnabled = true
+        }
+
+        let defaultStt = isLowMemoryMac ? "cohere-nano-8bit" : "cohere-nano"
+        let defaultTranslate = isLowMemoryMac ? "hy-mt-1.8b" : "translategemma-4b"
+        let defaultProfile = isLowMemoryMac ? "eco" : "standard"
+
         language = defaults.string(forKey: "language") ?? "ja"
         targetLanguage = defaults.string(forKey: "targetLanguage") ?? "ko"
-        sttModel = defaults.string(forKey: "sttModel") ?? "cohere-nano"
+        if autoPresetEnabled && isLowMemoryMac {
+            sttModel = "cohere-nano-8bit"
+            translateModel = "hy-mt-1.8b"
+            performanceProfile = "eco"
+        } else {
+            sttModel = defaults.string(forKey: "sttModel") ?? defaultStt
+            translateModel = defaults.string(forKey: "translateModel") ?? defaultTranslate
+            let savedProfile = defaults.string(forKey: "performanceProfile") ?? defaultProfile
+            performanceProfile = (savedProfile == "eco") ? "eco" : "standard"
+        }
+        let savedSeg = defaults.string(forKey: "segmentationMode") ?? "sentence"
+        segmentationMode = (savedSeg == "fast") ? "fast" : "sentence"
         if defaults.object(forKey: "translateEnabled") != nil {
             translateEnabled = defaults.bool(forKey: "translateEnabled")
         }
@@ -110,6 +169,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         overlayView.applyFontSize(fontSize)
         overlayView.applyBackgroundAlpha(opacitySteps[opacityIndex])
         overlayView.setLanguageSelection(language)
+        overlayView.setTargetLanguageSelection(targetLanguage)
         overlayView.setDisplayMode(displayMode)
         overlayView.setTranslateState(enabled: translateEnabled, installed: translateInstalled)
 
@@ -120,6 +180,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         unlockPill.onUnlock = { [weak self] in
             self?.setClickThroughLocked(false)
         }
+
+        settingsVC = SettingsPopoverViewController()
+        settingsPopover = NSPopover()
+        settingsPopover.contentViewController = settingsVC
+        settingsPopover.behavior = .transient
+        settingsPopover.animates = true
+        settingsPopover.appearance = NSAppearance(named: .darkAqua)
+        settingsPopover.delegate = self
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        overlayView.setSettingsPopoverOpen(false)
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -164,17 +236,84 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         menu.addItem(.separator())
 
-        translateMenuItem = NSMenuItem(title: "한국어 번역 (TranslateGemma 4B)", action: #selector(menuToggleTranslate), keyEquivalent: "t")
+        let ramRounded = Int(systemRamGB.rounded())
+        let recLabel = isLowMemoryMac ? "16GB 초경량 권장" : "표준 권장"
+        hardwareInfoMenuItem = NSMenuItem(title: "시스템 메모리: \(ramRounded) GB (\(recLabel))", action: nil, keyEquivalent: "")
+        hardwareInfoMenuItem.isEnabled = false
+        menu.addItem(hardwareInfoMenuItem)
+
+        preset16GBMenuItem = NSMenuItem(title: "프리셋: 16GB 초경량 (~1.8GB · 8-bit + HY-MT + 절전)", action: #selector(menuApply16GBPreset), keyEquivalent: "")
+        preset16GBMenuItem.target = self
+        menu.addItem(preset16GBMenuItem)
+
+        preset32GBMenuItem = NSMenuItem(title: "프리셋: 32GB 고품질 (~3.6GB · BF16 + Gemma 4B + 표준)", action: #selector(menuApply32GBPreset), keyEquivalent: "")
+        preset32GBMenuItem.target = self
+        menu.addItem(preset32GBMenuItem)
+
+        menu.addItem(.separator())
+
+        translateMenuItem = NSMenuItem(title: "실시간 번역 활성화", action: #selector(menuToggleTranslate), keyEquivalent: "t")
         translateMenuItem.target = self
         menu.addItem(translateMenuItem)
 
-        nanoModelMenuItem = NSMenuItem(title: "STT: Cohere 2.0 Nano (초경량 · 추천)", action: #selector(menuSelectNano), keyEquivalent: "")
+        let targetLangParent = NSMenuItem(title: "출력 언어 (번역 결과)", action: nil, keyEquivalent: "")
+        let targetLangSubmenu = NSMenu()
+        targetLangMenuItems.removeAll()
+        for entry in Self.supportedTargetLanguages {
+            let item = NSMenuItem(title: entry.title, action: #selector(menuSelectTargetLanguage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entry.code
+            targetLangSubmenu.addItem(item)
+            targetLangMenuItems[entry.code] = item
+        }
+        targetLangParent.submenu = targetLangSubmenu
+        menu.addItem(targetLangParent)
+
+        translateGemmaMenuItem = NSMenuItem(title: "번역 모델: TranslateGemma 4B (고품질 · ~2.1GB)", action: #selector(menuSelectTranslateGemma), keyEquivalent: "")
+        translateGemmaMenuItem.target = self
+        menu.addItem(translateGemmaMenuItem)
+
+        translateHyMtMenuItem = NSMenuItem(title: "번역 모델: HY-MT 1.8B (16GB 초경량 · ~1.0GB)", action: #selector(menuSelectTranslateHyMt), keyEquivalent: "")
+        translateHyMtMenuItem.target = self
+        menu.addItem(translateHyMtMenuItem)
+
+        translateQwen3MenuItem = NSMenuItem(title: "번역 모델: Qwen3 1.7B (Apache-2.0 · ~1.0GB)", action: #selector(menuSelectTranslateQwen3), keyEquivalent: "")
+        translateQwen3MenuItem.target = self
+        menu.addItem(translateQwen3MenuItem)
+
+        menu.addItem(.separator())
+
+        nano8bitModelMenuItem = NSMenuItem(title: "STT: Cohere 2.0 Nano 8-bit (16GB 추천 · ~480MB)", action: #selector(menuSelectNano8bit), keyEquivalent: "")
+        nano8bitModelMenuItem.target = self
+        menu.addItem(nano8bitModelMenuItem)
+
+        nanoModelMenuItem = NSMenuItem(title: "STT: Cohere 2.0 Nano BF16 (표준 · ~900MB)", action: #selector(menuSelectNano), keyEquivalent: "")
         nanoModelMenuItem.target = self
         menu.addItem(nanoModelMenuItem)
 
-        fullModelMenuItem = NSMenuItem(title: "STT: Cohere 2.0 2B (고정밀)", action: #selector(menuSelect2B), keyEquivalent: "")
+        fullModelMenuItem = NSMenuItem(title: "STT: Cohere 2.0 2B (고정밀 · ~4.0GB)", action: #selector(menuSelect2B), keyEquivalent: "")
         fullModelMenuItem.target = self
         menu.addItem(fullModelMenuItem)
+
+        menu.addItem(.separator())
+
+        standardProfileMenuItem = NSMenuItem(title: "성능 모드: 표준 (빠른 중간 자막)", action: #selector(menuSelectStandardProfile), keyEquivalent: "")
+        standardProfileMenuItem.target = self
+        menu.addItem(standardProfileMenuItem)
+
+        ecoProfileMenuItem = NSMenuItem(title: "성능 모드: 절전 / 16GB (GPU·발열 절감)", action: #selector(menuSelectEcoProfile), keyEquivalent: "")
+        ecoProfileMenuItem.target = self
+        menu.addItem(ecoProfileMenuItem)
+
+        menu.addItem(.separator())
+
+        sentenceModeMenuItem = NSMenuItem(title: "문장 방식: 문장 완성 우선 (추천)", action: #selector(menuSelectSentenceMode), keyEquivalent: "")
+        sentenceModeMenuItem.target = self
+        menu.addItem(sentenceModeMenuItem)
+
+        fastModeMenuItem = NSMenuItem(title: "문장 방식: 빠른 반응 (짧은 호흡)", action: #selector(menuSelectFastMode), keyEquivalent: "")
+        fastModeMenuItem.target = self
+        menu.addItem(fastModeMenuItem)
 
         menu.addItem(.separator())
 
@@ -196,27 +335,113 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshMenuStates()
     }
 
+    private func modelTitle(_ base: String, key: String, installed: Set<String>) -> String {
+        if installed.isEmpty || installed.contains(key) {
+            return base
+        }
+        return "\(base) [미설치]"
+    }
+
     private func refreshMenuStates() {
         lockMenuItem.state = isClickThroughLocked ? .on : .off
         lockMenuItem.title = isClickThroughLocked ? "클릭 통과 잠금 해제" : "클릭 통과 잠금 (유튜브 버튼 클릭)"
         pauseMenuItem.title = isPaused ? "캡처 재개" : "캡처 일시정지"
         translateMenuItem.state = (translateEnabled && translateInstalled) ? .on : .off
+        translateGemmaMenuItem.state = (translateModel == "translategemma-4b") ? .on : .off
+        translateHyMtMenuItem.state = (translateModel == "hy-mt-1.8b") ? .on : .off
+        translateQwen3MenuItem.state = (translateModel == "qwen3-1.7b") ? .on : .off
+        translateGemmaMenuItem.title = modelTitle("번역 모델: TranslateGemma 4B (고품질 · ~2.1GB)", key: "translategemma-4b", installed: installedTranslateModels)
+        translateHyMtMenuItem.title = modelTitle("번역 모델: HY-MT 1.8B (16GB 초경량 · ~1.0GB)", key: "hy-mt-1.8b", installed: installedTranslateModels)
+        translateQwen3MenuItem.title = modelTitle("번역 모델: Qwen3 1.7B (Apache-2.0 · ~1.0GB)", key: "qwen3-1.7b", installed: installedTranslateModels)
+
+        nano8bitModelMenuItem.state = (sttModel == "cohere-nano-8bit") ? .on : .off
         nanoModelMenuItem.state = (sttModel == "cohere-nano") ? .on : .off
         fullModelMenuItem.state = (sttModel == "cohere-2b") ? .on : .off
+        nano8bitModelMenuItem.title = modelTitle("STT: Cohere 2.0 Nano 8-bit (16GB 추천 · ~480MB)", key: "cohere-nano-8bit", installed: installedSttModels)
+        nanoModelMenuItem.title = modelTitle("STT: Cohere 2.0 Nano BF16 (표준 · ~900MB)", key: "cohere-nano", installed: installedSttModels)
+        fullModelMenuItem.title = modelTitle("STT: Cohere 2.0 2B (고정밀 · ~4.0GB)", key: "cohere-2b", installed: installedSttModels)
+
+        standardProfileMenuItem.state = (performanceProfile == "standard") ? .on : .off
+        ecoProfileMenuItem.state = (performanceProfile == "eco") ? .on : .off
+        sentenceModeMenuItem.state = (segmentationMode == "sentence") ? .on : .off
+        fastModeMenuItem.state = (segmentationMode == "fast") ? .on : .off
+
+        for (code, item) in targetLangMenuItems {
+            item.state = (code == targetLanguage) ? .on : .off
+        }
+
+        let is16GBPreset = (sttModel == "cohere-nano-8bit" && translateModel == "hy-mt-1.8b" && performanceProfile == "eco")
+        let is32GBPreset = (sttModel == "cohere-nano" && translateModel == "translategemma-4b" && performanceProfile == "standard")
+        preset16GBMenuItem.state = is16GBPreset ? .on : .off
+        preset32GBMenuItem.state = is32GBPreset ? .on : .off
+
+        syncSettingsPopover()
+    }
+
+    private func makeSettingsSnapshot() -> SettingsSnapshot {
+        SettingsSnapshot(
+            systemRamGB: Int(systemRamGB.rounded()),
+            isLowMemoryMac: isLowMemoryMac,
+            autoPresetEnabled: autoPresetEnabled,
+            sourceLanguage: language,
+            targetLanguage: targetLanguage,
+            sttModel: sttModel,
+            translateModel: translateModel,
+            installedSttModels: installedSttModels,
+            installedTranslateModels: installedTranslateModels,
+            performanceProfile: performanceProfile,
+            segmentationMode: segmentationMode,
+            fontSize: fontSize,
+            translateEnabled: translateEnabled
+        )
+    }
+
+    private func syncSettingsPopover() {
+        settingsVC?.apply(makeSettingsSnapshot())
+    }
+
+    private func toggleSettingsPopover(relativeTo anchor: NSView) {
+        if settingsPopover.isShown {
+            settingsPopover.performClose(nil)
+            overlayView.setSettingsPopoverOpen(false)
+        } else {
+            syncSettingsPopover()
+            overlayView.setSettingsPopoverOpen(true)
+            settingsPopover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+        }
     }
 
     private func wireCallbacks() {
         overlayView.onTogglePause = { [weak self] in self?.togglePause() }
         overlayView.onSelectLanguage = { [weak self] lang in self?.setLanguage(lang) }
+        overlayView.onSelectTargetLanguage = { [weak self] lang in self?.setTargetLanguage(lang) }
         overlayView.onToggleTranslate = { [weak self] in self?.toggleTranslate() }
         overlayView.onCycleMode = { [weak self] in self?.cycleDisplayMode() }
-        overlayView.onAdjustFont = { [weak self] delta in self?.adjustFont(delta) }
-        overlayView.onCycleOpacity = { [weak self] in self?.cycleOpacity() }
+        overlayView.onToggleSettings = { [weak self] anchor in self?.toggleSettingsPopover(relativeTo: anchor) }
         overlayView.onLockClickThrough = { [weak self] in
             guard let self else { return }
             self.setClickThroughLocked(!self.isClickThroughLocked)
         }
         overlayView.onQuit = { NSApplication.shared.terminate(nil) }
+
+        settingsVC.onToggleAutoPreset = { [weak self] enabled in self?.setAutoPresetEnabled(enabled) }
+        settingsVC.onApplyPreset = { [weak self] preset in
+            if preset == "16gb" {
+                self?.menuApply16GBPreset()
+            } else {
+                self?.menuApply32GBPreset()
+            }
+        }
+        settingsVC.onSelectSourceLanguage = { [weak self] lang in self?.setLanguage(lang) }
+        settingsVC.onSelectTargetLanguage = { [weak self] lang in self?.setTargetLanguage(lang) }
+        settingsVC.onSelectSttModel = { [weak self] model in self?.selectSttModel(model) }
+        settingsVC.onSelectTranslateModel = { [weak self] model in self?.selectTranslateModel(model) }
+        settingsVC.onSelectSegmentationMode = { [weak self] mode in self?.setSegmentationMode(mode) }
+        settingsVC.onSelectPerformanceProfile = { [weak self] prof in self?.setPerformanceProfile(prof) }
+        settingsVC.onAdjustFont = { [weak self] delta in self?.adjustFont(delta) }
+        settingsVC.onCycleOpacity = { [weak self] in self?.cycleOpacity() }
+        settingsVC.onClearHistory = { [weak self] in self?.menuClearHistory() }
+        settingsVC.onOpenModels = { [weak self] in self?.menuOpenModels() }
 
         audioTap.onPCM16k = { [weak self] samples in
             self?.worker.sendPCM(samples)
@@ -249,7 +474,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             language: language,
             targetLanguage: targetLanguage,
             sttModel: sttModel,
-            translateEnabled: translateEnabled
+            translateModel: translateModel,
+            translateEnabled: translateEnabled,
+            profile: performanceProfile,
+            segmentationMode: segmentationMode
         )
         audioTap.start()
     }
@@ -260,22 +488,37 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let inst = event.translateInstalled { translateInstalled = inst }
             if let en = event.translateEnabled { translateEnabled = en }
             if let stt = event.sttModel { sttModel = stt }
+            if let tr = event.translateModel { translateModel = tr }
+            if let list = event.installedSttModels { installedSttModels = Set(list) }
+            if let list = event.installedTranslateModels { installedTranslateModels = Set(list) }
+            if let prof = event.profile { performanceProfile = prof }
+            if let seg = event.segmentationMode { segmentationMode = seg }
+            if let tgt = event.targetLanguage { targetLanguage = tgt }
             overlayView.setTranslateState(enabled: translateEnabled, installed: translateInstalled)
+            overlayView.setLanguageSelection(language)
+            overlayView.setTargetLanguageSelection(targetLanguage)
             refreshMenuStates()
             if entries.isEmpty {
                 let trNote = translateInstalled
-                    ? (translateEnabled ? "번역 ON (TranslateGemma 4B)" : "번역 OFF")
-                    : "원문 모드 (TranslateGemma 미설치)"
-                showStatusBanner("실시간 자막 준비 완료 (\(sttModel))", secondary: "\(trNote) · 위아래로 펼치면 과거 턴도 함께 표시됩니다")
+                    ? (translateEnabled ? "번역 ON (\(translateModel) → \(targetLanguage.uppercased()))" : "번역 OFF")
+                    : "원문 모드 (번역 모델 미설치)"
+                showStatusBanner("실시간 자막 준비 완료 (\(sttModel))", secondary: "\(trNote) · 상단 ⚙에서 언어·모델·프리셋 변경")
             }
 
         case "state":
             if let inst = event.translateInstalled { translateInstalled = inst }
             if let en = event.translateEnabled { translateEnabled = en }
             if let stt = event.sttModel { sttModel = stt }
+            if let tr = event.translateModel { translateModel = tr }
+            if let list = event.installedSttModels { installedSttModels = Set(list) }
+            if let list = event.installedTranslateModels { installedTranslateModels = Set(list) }
             if let lang = event.language { language = lang }
+            if let tgt = event.targetLanguage { targetLanguage = tgt }
+            if let prof = event.profile { performanceProfile = prof }
+            if let seg = event.segmentationMode { segmentationMode = seg }
             overlayView.setTranslateState(enabled: translateEnabled, installed: translateInstalled)
             overlayView.setLanguageSelection(language)
+            overlayView.setTargetLanguageSelection(targetLanguage)
             refreshMenuStates()
 
         case "activity":
@@ -359,7 +602,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func setLanguage(_ lang: String) {
         language = lang
         defaults.set(lang, forKey: "language")
+        overlayView.setLanguageSelection(lang)
         worker.sendControl(["cmd": "set_language", "language": lang])
+        refreshMenuStates()
+    }
+
+    private func setTargetLanguage(_ lang: String) {
+        targetLanguage = lang
+        defaults.set(lang, forKey: "targetLanguage")
+        overlayView.setTargetLanguageSelection(lang)
+        worker.sendControl(["cmd": "set_target_language", "target_language": lang])
+        refreshMenuStates()
+    }
+
+    private func setAutoPresetEnabled(_ enabled: Bool) {
+        autoPresetEnabled = enabled
+        defaults.set(enabled, forKey: "autoPresetEnabled")
+        if enabled && isLowMemoryMac {
+            applyPreset(stt: "cohere-nano-8bit", translate: "hy-mt-1.8b", profile: "eco")
+        } else {
+            refreshMenuStates()
+        }
+    }
+
+    private func setSegmentationMode(_ mode: String) {
+        segmentationMode = (mode == "fast") ? "fast" : "sentence"
+        defaults.set(segmentationMode, forKey: "segmentationMode")
+        worker.sendControl(["cmd": "set_segmentation_mode", "mode": segmentationMode])
+        refreshMenuStates()
     }
 
     private func toggleTranslate() {
@@ -383,6 +653,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fontSize = max(14, min(52, fontSize + delta))
         defaults.set(Double(fontSize), forKey: "fontSize")
         overlayView.applyFontSize(fontSize)
+        syncSettingsPopover()
     }
 
     private func cycleOpacity() {
@@ -393,6 +664,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func setClickThroughLocked(_ locked: Bool) {
         isClickThroughLocked = locked
+        if locked && settingsPopover.isShown {
+            settingsPopover.performClose(nil)
+            overlayView.setSettingsPopoverOpen(false)
+        }
         panel.ignoresMouseEvents = locked
         overlayView.setLocked(locked)
 
@@ -415,6 +690,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func menuToggleVisibility() {
         if panel.isVisible {
+            if settingsPopover.isShown {
+                settingsPopover.performClose(nil)
+                overlayView.setSettingsPopoverOpen(false)
+            }
             panel.orderOut(nil)
             unlockPill.orderOut(nil)
         } else {
@@ -436,17 +715,71 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showStatusBanner("자막 기록을 비웠습니다", secondary: "새 발화가 감지되면 표시됩니다")
     }
 
-    @objc private func menuSelectNano() {
-        sttModel = "cohere-nano"
-        defaults.set(sttModel, forKey: "sttModel")
-        worker.sendControl(["cmd": "set_stt_model", "model": sttModel])
+    @objc private func menuApply16GBPreset() {
+        applyPreset(stt: "cohere-nano-8bit", translate: "hy-mt-1.8b", profile: "eco")
+    }
+
+    @objc private func menuApply32GBPreset() {
+        if isLowMemoryMac && autoPresetEnabled {
+            autoPresetEnabled = false
+            defaults.set(false, forKey: "autoPresetEnabled")
+        }
+        applyPreset(stt: "cohere-nano", translate: "translategemma-4b", profile: "standard")
+    }
+
+    @objc private func menuSelectTargetLanguage(_ sender: NSMenuItem) {
+        if let code = sender.representedObject as? String {
+            setTargetLanguage(code)
+        }
+    }
+
+    @objc private func menuSelectSentenceMode() { setSegmentationMode("sentence") }
+    @objc private func menuSelectFastMode() { setSegmentationMode("fast") }
+
+    private func applyPreset(stt: String, translate: String, profile: String) {
+        setPerformanceProfile(profile)
+        selectSttModel(stt)
+        selectTranslateModel(translate)
+    }
+
+    @objc private func menuSelectTranslateGemma() { selectTranslateModel("translategemma-4b") }
+    @objc private func menuSelectTranslateHyMt() { selectTranslateModel("hy-mt-1.8b") }
+    @objc private func menuSelectTranslateQwen3() { selectTranslateModel("qwen3-1.7b") }
+
+    private func selectTranslateModel(_ model: String) {
+        if installedTranslateModels.isEmpty || installedTranslateModels.contains(model) {
+            translateModel = model
+            defaults.set(model, forKey: "translateModel")
+        }
+        worker.sendControl(["cmd": "set_translate_model", "model": model])
         refreshMenuStates()
     }
 
-    @objc private func menuSelect2B() {
-        sttModel = "cohere-2b"
-        defaults.set(sttModel, forKey: "sttModel")
-        worker.sendControl(["cmd": "set_stt_model", "model": sttModel])
+    @objc private func menuSelectNano8bit() { selectSttModel("cohere-nano-8bit") }
+    @objc private func menuSelectNano() { selectSttModel("cohere-nano") }
+    @objc private func menuSelect2B() { selectSttModel("cohere-2b") }
+
+    private func selectSttModel(_ model: String) {
+        if installedSttModels.isEmpty || installedSttModels.contains(model) {
+            sttModel = model
+            defaults.set(model, forKey: "sttModel")
+        }
+        worker.sendControl(["cmd": "set_stt_model", "model": model])
+        refreshMenuStates()
+    }
+
+    @objc private func menuSelectStandardProfile() {
+        setPerformanceProfile("standard")
+    }
+
+    @objc private func menuSelectEcoProfile() {
+        setPerformanceProfile("eco")
+    }
+
+    private func setPerformanceProfile(_ profile: String) {
+        performanceProfile = (profile == "eco") ? "eco" : "standard"
+        defaults.set(performanceProfile, forKey: "performanceProfile")
+        worker.sendControl(["cmd": "set_profile", "profile": performanceProfile])
         refreshMenuStates()
     }
 

@@ -7,7 +7,7 @@ enum SubtitleDisplayMode: String, CaseIterable {
 
     var shortLabel: String {
         switch self {
-        case .dual: return "한+원"
+        case .dual: return "병기"
         case .translationOnly: return "번역만"
         case .originalOnly: return "원문만"
         }
@@ -167,7 +167,7 @@ private final class TurnRowView: NSView {
             label.drawsBackground = false
             label.isBezeled = false
             label.lineBreakMode = .byWordWrapping
-            label.maximumNumberOfLines = 4
+            label.maximumNumberOfLines = 0
             label.shadow = shadow
             label.translatesAutoresizingMaskIntoConstraints = false
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -247,11 +247,11 @@ final class SubtitleOverlayView: NSView {
     private let statusDot = NSView()
     private let pauseBtn = NSButton()
     private let langPopup = NSPopUpButton()
+    private let langArrowLabel = NSTextField(labelWithString: "→")
+    private let targetLangPopup = NSPopUpButton()
     private let translateBtn = NSButton()
     private let modeBtn = NSButton()
-    private let fontDownBtn = NSButton()
-    private let fontUpBtn = NSButton()
-    private let opacityBtn = NSButton()
+    private let settingsBtn = NSButton()
     private let lockBtn = NSButton()
 
     private let scrollView = DraggableScrollView()
@@ -266,10 +266,10 @@ final class SubtitleOverlayView: NSView {
 
     var onTogglePause: (() -> Void)?
     var onSelectLanguage: ((String) -> Void)?
+    var onSelectTargetLanguage: ((String) -> Void)?
     var onToggleTranslate: (() -> Void)?
     var onCycleMode: (() -> Void)?
-    var onAdjustFont: ((CGFloat) -> Void)?
-    var onCycleOpacity: (() -> Void)?
+    var onToggleSettings: ((NSView) -> Void)?
     var onLockClickThrough: (() -> Void)?
     var onQuit: (() -> Void)?
 
@@ -277,6 +277,7 @@ final class SubtitleOverlayView: NSView {
     private var currentBgAlpha: CGFloat = 0.72
     private var isPausedState = false
     private var isLockedState = false
+    private var isSettingsPopoverOpen = false
 
     private var renderedRows: [RenderedRow] = []
     private var rowViewsById: [Int: TurnRowView] = [:]
@@ -339,7 +340,29 @@ final class SubtitleOverlayView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        guard !isSettingsPopoverOpen else { return }
         setHoverChromeVisible(false)
+    }
+
+    func setSettingsPopoverOpen(_ open: Bool) {
+        isSettingsPopoverOpen = open
+        settingsBtn.layer?.backgroundColor = (
+            open
+                ? NSColor.systemBlue.withAlphaComponent(0.75)
+                : NSColor(calibratedWhite: 1.0, alpha: 0.16)
+        ).cgColor
+        if open {
+            setHoverChromeVisible(true)
+        } else if !isLockedState {
+            // Hide chrome smoothly if pointer is already outside bounds
+            if let win = window {
+                let mouseInWin = win.mouseLocationOutsideOfEventStream
+                let localPt = convert(mouseInWin, from: nil)
+                if !bounds.contains(localPt) {
+                    setHoverChromeVisible(false)
+                }
+            }
+        }
     }
 
     func setLocked(_ locked: Bool) {
@@ -483,15 +506,39 @@ final class SubtitleOverlayView: NSView {
         langPopup.pullsDown = false
         langPopup.controlSize = .small
         langPopup.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        langPopup.addItems(withTitles: ["JA", "EN", "AUTO", "ZH", "KO"])
+        langPopup.toolTip = "원문 언어 (음성 인식)"
+        langPopup.addItems(withTitles: ["AUTO", "EN", "JA", "KO", "ZH", "ES", "FR", "DE"])
         langPopup.target = self
         langPopup.action = #selector(handleLanguage)
 
+        langArrowLabel.font = NSFont.systemFont(ofSize: 11, weight: .bold)
+        langArrowLabel.textColor = NSColor(calibratedWhite: 0.75, alpha: 0.9)
+
+        targetLangPopup.pullsDown = false
+        targetLangPopup.controlSize = .small
+        targetLangPopup.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        targetLangPopup.toolTip = "출력 언어 (번역 결과)"
+        targetLangPopup.addItems(withTitles: ["KO", "EN", "JA", "ZH", "ES", "FR", "DE"])
+        targetLangPopup.target = self
+        targetLangPopup.action = #selector(handleTargetLanguage)
+
         styleMiniButton(translateBtn, title: "번역 ON", action: #selector(handleTranslate))
-        styleMiniButton(modeBtn, title: "한+원", action: #selector(handleMode))
-        styleMiniButton(fontDownBtn, title: "A-", action: #selector(handleFontDown))
-        styleMiniButton(fontUpBtn, title: "A+", action: #selector(handleFontUp))
-        styleMiniButton(opacityBtn, title: "배경", action: #selector(handleOpacity))
+        styleMiniButton(modeBtn, title: "병기", action: #selector(handleMode))
+        styleIconButton(
+            settingsBtn,
+            symbolName: "gearshape.fill",
+            fallbackTitle: "⚙",
+            tooltip: "설정 (출력 언어 · 프리셋 · 모델 · 글자 크기)",
+            cornerRadius: 6,
+            bgColor: NSColor(calibratedWhite: 1.0, alpha: 0.16),
+            action: #selector(handleSettings)
+        )
+        settingsBtn.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            settingsBtn.widthAnchor.constraint(equalToConstant: 24),
+            settingsBtn.heightAnchor.constraint(equalToConstant: 20),
+        ])
+
         styleIconButton(
             lockBtn,
             symbolName: "lock.open.fill",
@@ -509,13 +556,15 @@ final class SubtitleOverlayView: NSView {
 
         toolbarStack.orientation = .horizontal
         toolbarStack.alignment = .centerY
-        toolbarStack.spacing = 6
+        toolbarStack.spacing = 5
         toolbarStack.translatesAutoresizingMaskIntoConstraints = false
         toolbarStack.alphaValue = 0.0
 
-        for view in [statusDot, pauseBtn, langPopup, translateBtn, modeBtn, fontDownBtn, fontUpBtn, opacityBtn, lockBtn] {
+        for view in [statusDot, pauseBtn, langPopup, langArrowLabel, targetLangPopup, translateBtn, modeBtn, settingsBtn, lockBtn] {
             toolbarStack.addArrangedSubview(view)
         }
+        toolbarStack.setCustomSpacing(2, after: langPopup)
+        toolbarStack.setCustomSpacing(2, after: langArrowLabel)
         addSubview(toolbarStack)
 
         let centerX = toolbarStack.centerXAnchor.constraint(equalTo: centerXAnchor)
@@ -641,6 +690,13 @@ final class SubtitleOverlayView: NSView {
         }
     }
 
+    func setTargetLanguageSelection(_ lang: String) {
+        let upper = lang.uppercased()
+        if let idx = targetLangPopup.itemTitles.firstIndex(of: upper) {
+            targetLangPopup.selectItem(at: idx)
+        }
+    }
+
     func setPaused(_ paused: Bool) {
         isPausedState = paused
         setButtonTitle(pauseBtn, title: paused ? "재개" : "일시정지", accent: paused ? NSColor.systemOrange.withAlphaComponent(0.65) : nil)
@@ -733,11 +789,13 @@ final class SubtitleOverlayView: NSView {
         let code = (langPopup.titleOfSelectedItem ?? "JA").lowercased()
         onSelectLanguage?(code)
     }
+    @objc private func handleTargetLanguage() {
+        let code = (targetLangPopup.titleOfSelectedItem ?? "KO").lowercased()
+        onSelectTargetLanguage?(code)
+    }
     @objc private func handleTranslate() { onToggleTranslate?() }
     @objc private func handleMode() { onCycleMode?() }
-    @objc private func handleFontDown() { onAdjustFont?(-2) }
-    @objc private func handleFontUp() { onAdjustFont?(+2) }
-    @objc private func handleOpacity() { onCycleOpacity?() }
+    @objc private func handleSettings() { onToggleSettings?(settingsBtn) }
     @objc private func handleLock() { onLockClickThrough?() }
     @objc private func handleQuit() { onQuit?() }
 }

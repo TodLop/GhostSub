@@ -10,7 +10,7 @@ from typing import Any
 import mlx.core as mx
 import numpy as np
 
-from .config import DEFAULT_STT_KEY, SAMPLE_RATE, STT_CATALOG, get_models_root
+from .config import DEFAULT_STT_KEY, SAMPLE_RATE, STT_CATALOG, get_models_root, installed_model_keys
 
 SUPPORTED_LANGUAGES = {
     "ja",
@@ -39,6 +39,9 @@ class STTEngine:
         self._model: Any = None
         self._loaded_path: Path | None = None
 
+    def installed_keys(self) -> list[str]:
+        return installed_model_keys(STT_CATALOG, self.models_root)
+
     def resolve_path(self, model_key: str | None = None) -> Path:
         key = model_key or self.model_key
         if key not in STT_CATALOG:
@@ -46,15 +49,19 @@ class STTEngine:
         spec = STT_CATALOG[key]
         path = spec.local_path(self.models_root)
         if not spec.is_ready(self.models_root):
-            # Automatic fallback to cohere-2b if nano isn't installed yet
-            fallback = STT_CATALOG.get("cohere-2b")
-            if key != "cohere-2b" and fallback and fallback.is_ready(self.models_root):
-                self.model_key = "cohere-2b"
-                return fallback.local_path(self.models_root)
+            # Automatic fallback to any other installed STT model (preferring lighter ones first)
+            for fb_key in ("cohere-nano-8bit", "cohere-nano", "cohere-2b"):
+                if fb_key == key:
+                    continue
+                fb_spec = STT_CATALOG.get(fb_key)
+                if fb_spec and fb_spec.is_ready(self.models_root):
+                    self.model_key = fb_key
+                    return fb_spec.local_path(self.models_root)
             raise FileNotFoundError(
                 f"STT model '{key}' not found at {path}. "
                 f"Run `scripts/setup_models.py --stt {key}` first."
             )
+        self.model_key = key
         return path
 
     def load(self, model_key: str | None = None) -> str:
@@ -69,7 +76,6 @@ class STTEngine:
 
         self._model = load_stt(str(resolved))
         self._loaded_path = resolved
-        self.model_key = target_key if path.name == STT_CATALOG[target_key].folder_name else self.model_key
         return self.model_key
 
     def unload(self) -> None:

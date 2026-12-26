@@ -30,7 +30,7 @@
 - **クリック透過ロック（`🔓 → 🔒`）**: ロックを有効にすると字幕バー背面の再生バーやボタンをそのままクリックでき、右上に残る小さなオレンジ色の `🔒` ボタンからその場で即座にロック解除できます。
 - **100ターン・スクロール履歴（完全メモリ一時保持）**: トラックパッド／ホイールで上へスクロールして過去100ターン分の原文・翻訳を見返せます（上スクロール時は自動追従を一時停止、`↓ 最新` ボタンで即復帰）。字幕はディスクに一切保存されません。
 - **自由に差し替え可能なローカル MLX モデル（`~/Models`）**: UI や音声キャプチャを変更せず、STT・翻訳モデルを自在に切り替え可能。共有ディレクトリ（`~/Models`、環境変数 `AI_MODELS_DIR`）から読み込むため、他のローカル AI プロジェクトと重複なく共有できます。
-- **ファンレス MacBook Air に最適化**: `Silero VAD` が無音・BGM 区間で GPU を完全に休止させ、KV プレフィックスキャッシュ＋トークンストリーミングで低遅延・低発熱を実現します。
+- **16 GB Mac mini・ファンレス MacBook 最適化**: `Silero VAD` を純粋 NumPy CPU（`0.162 ms/フレーム`）に完全分離して無音時の GPU 起動と MLX スレッド競合を解消。MLX Metal キャッシュ上限・一時停止／無音時の自動スリープ解放・**16 GB 超軽量プリセット**（`Nano 8-bit` + `HY-MT 1.8B`）により動作時メモリを **約 1.9 GB** に抑えます。
 
 ---
 
@@ -41,12 +41,15 @@ GhostSub は **音声キャプチャ（Swift）**・**VAD（`Silero VAD`）**・
 ```text
 ~/Models/                         # 共有ローカルモデルハブ（AI_MODELS_DIR で変更可能）
 ├── audio/
-│   └── silero-vad/               # ~2 MB  ・無音/BGM フィルタリング（非発話時は GPU 休止）
+│   └── silero-vad/               # ~2 MB   ・無音/BGM フィルタリング（CPU 実行・非発話時は GPU 休止）
 ├── stt/
-│   ├── cohere-transcribe-2.0-nano-bf16/   # ~940 MB・標準超軽量 STT
+│   ├── cohere-transcribe-2.0-nano-8bit/   # ~542 MB・16 GB Mac 推奨 超軽量 8-bit STT
+│   ├── cohere-transcribe-2.0-nano-bf16/   # ~899 MB・標準 BF16 高速 STT
 │   └── cohere-transcribe-2.0-bf16/        # ~4.0 GB・高精度 2B オプション（即時切替対応）
 └── translate/
-    └── translategemma-4b-it-4bit/         # ~2.1 GB・標準翻訳モデル（ON/OFF で即メモリ解放）
+    ├── HY-MT1.5-1.8B-4bit/                # ~970 MB・16 GB 超軽量翻訳専用モデル（ログイン不要）
+    ├── Qwen3-1.7B-4bit/                   # ~1.0 GB・Apache-2.0 超軽量代替（ログイン不要）
+    └── translategemma-4b-it-4bit/         # ~2.1 GB・高品質 4B 翻訳モデル（ゲート・OFF で即解放）
 ```
 
 ### モデルの差し替え・追加方法
@@ -66,7 +69,8 @@ GhostSub は **音声キャプチャ（Swift）**・**VAD（`Silero VAD`）**・
 | **翻訳 初回トークン表示（TTFT）** | **176 – 288 ms** |
 | **翻訳 完了平均 / 最大レイテンシ** | **558 ms** / 750 ms |
 | **MLX GPU 稼働率（連続発話時）** | **39.1%** *(5.86s 計算 / 15.0s 音声)* |
-| **ユニファイドメモリ使用量（STT + 翻訳）** | **約 3.5 GB** *(STT 単体時は約 1.1 GB)* |
+| **ユニファイドメモリ使用量（32 GB 標準プリセット）** | **約 3.6 GB** *(STT 単体・自動スリープ時 約 1.1 GB)* |
+| **ユニファイドメモリ使用量（16 GB プリセット・Nano 8-bit + HY-MT 1.8B）** | **約 1.78 GB** *(ピーク 約 1.96 GB、標準比 51%↓)* |
 | **クラウド / API コスト** | **0 円（100% オフライン）** |
 
 ---
@@ -88,21 +92,32 @@ uv pip install --python .venv/bin/python -e .
 
 ### 2. ローカルモデルのダウンロード（`~/Models`）
 ```bash
-# 必須: Silero VAD (2 MB) + Cohere Transcribe 2.0 Nano (~940 MB)
-.venv/bin/python scripts/setup_models.py
+# 方法 A（16 GB Mac mini / MacBook 推奨 — 合計 ~1.5 GB、HF ログイン不要）:
+.venv/bin/python scripts/setup_models.py --preset 16gb
 
-# 任意（リアルタイム翻訳用）: TranslateGemma 4B 4-bit (~2.1 GB)
+# 方法 B（Mac の RAM を自動判定: 18 GB 以下 -> 16gb、以上 -> standard）:
+.venv/bin/python scripts/setup_models.py --preset auto
+
+# 方法 C（高品質 TranslateGemma 4B — HF ログイン＆Gemma 規約同意が必要）:
 # 1) https://huggingface.co/google/translategemma-4b-it で Gemma 利用規約に同意
 # 2) 初回ログイン後にダウンロード:
 .venv/bin/hf auth login
-.venv/bin/python scripts/setup_models.py --with-translate
-```
-*（翻訳モデルを入れなくても、原文リアルタイム字幕モードでそのまま利用できます。）*
+.venv/bin/python scripts/setup_models.py --preset standard --with-translate
 
-### 3. ネイティブ macOS アプリのビルド＆起動
+# インストール済みモデル一覧と容量を確認:
+.venv/bin/python scripts/setup_models.py --list
+```
+*（翻訳モデルを入れなくても原文リアルタイム字幕モードで動作します。16 GB 以下の Mac では初回起動時に 16 GB プリセットが自動選択され、メニューバーからワンクリックで切替可能です。）*
+
+### 3. ネイティブ macOS アプリのビルド＆インストール
 ```bash
+# ローカルビルド＆起動
 ./scripts/build_app.sh
 open build/GhostSub.app
+
+# または /Applications/GhostSub.app へ直接インストール
+./scripts/build_app.sh --install
+open -a GhostSub
 ```
 
 初回起動時に **システムオーディオ録音** 権限を許可してください:
@@ -130,5 +145,7 @@ open build/GhostSub.app
 | モデル | 役割 | 配布元ライセンス |
 | :--- | :--- | :--- |
 | `mlx-community/silero-vad` | 音声区間検出 (VAD) | **MIT License** |
-| `mlx-community/cohere-transcribe-2.0-nano-bf16` / `2.0-bf16` | 音声認識 (STT) | **Apache-2.0 License** |
-| `mlx-community/translategemma-4b-it-4bit` (`google/translategemma-4b-it`) | ニューラル翻訳 | **Gemma Terms of Use** *(ゲートモデル・ユーザーによる同意が必要)* |
+| `mlx-community/cohere-transcribe-2.0-nano-8bit` / `nano-bf16` / `2.0-bf16` | 音声認識 (STT) | **Apache-2.0 License** |
+| `mlx-community/translategemma-4b-it-4bit` (`google/translategemma-4b-it`) | ニューラル翻訳 (4B) | **Gemma Terms of Use** *(ゲートモデル・ユーザーによる同意が必要)* |
+| `mlx-community/HY-MT1.5-1.8B-4bit` (`tencent/HY-MT1.5-1.8B`) | 超軽量翻訳 (1.8B) | **Tencent HY Community License / CC-BY-NC-ND 4.0** *(非商用・地域規約あり)* |
+| `mlx-community/Qwen3-1.7B-4bit` (`Qwen/Qwen3-1.7B`) | 超軽量翻訳代替 (1.7B) | **Apache-2.0 License** |

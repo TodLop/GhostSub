@@ -30,7 +30,7 @@
 - **클릭 통과 잠금 (`🔓 → 🔒`)**: 잠금을 켜면 자막 영역 뒤의 유튜브 재생바·버튼을 그대로 클릭할 수 있으며, 우측 상단의 초소형 주황색 `🔒` 버튼을 눌러 제자리에서 즉시 잠금을 해제할 수 있습니다.
 - **100턴 스크롤 과거 기록 (완전 일회성)**: 트랙패드·마우스 휠로 위로 올려 최근 100턴까지의 번역·원문을 다시 읽을 수 있습니다(위로 스크롤 시 자동 스크롤 일시정지 + `↓ 최신` 복귀 버튼). 자막은 **100% 메모리에만 보관**되며 디스크에 절대 저장되지 않습니다.
 - **자유로운 로컬 MLX 모델 교체 (`~/Models`)**: UI나 오디오 캡처 코드를 건드리지 않고 STT·번역 모델을 마음대로 갈아끼울 수 있습니다. 모든 모델은 공유 허브(`~/Models`, 환경변수 `AI_MODELS_DIR`)에서 읽어 다른 로컬 AI 프로젝트와 중복 저장 없이 공유합니다.
-- **팬리스 MacBook Air 최적화**: `Silero VAD`가 무음·BGM 구간에서 GPU를 완전히 재우고, KV 프롬프트 프리픽스 캐싱 + 토큰 스트리밍으로 발열과 지연을 최소화합니다.
+- **16 GB 맥미니·팬리스 맥북 최적화**: `Silero VAD`를 순수 NumPy CPU(`0.162 ms/프레임`)로 완전 분리해 무음 구간 GPU 깨움과 MLX 스레드 경합을 없애고, MLX Metal 캐시 상한 + 일시정지/무음 자동 절전 언로드 + **16 GB 초경량 프리셋**(`Nano 8-bit` + `HY-MT 1.8B`)으로 활성 메모리를 **~1.9 GB**까지 낮췄습니다.
 
 ---
 
@@ -41,12 +41,15 @@ GhostSub은 **오디오 캡처(Swift)** · **VAD(`Silero VAD`)** · **STT(`mlx-a
 ```text
 ~/Models/                         # 중앙 로컬 모델 허브 (AI_MODELS_DIR로 경로 변경 가능)
 ├── audio/
-│   └── silero-vad/               # ~2 MB  · 무음/BGM 필터링 (미발화 시 GPU 휴식)
+│   └── silero-vad/               # ~2 MB   · 무음/BGM 필터링 (CPU 스트림 실행 · 미발화 시 GPU 완전 휴면)
 ├── stt/
-│   ├── cohere-transcribe-2.0-nano-bf16/   # ~940 MB · 기본 초경량 STT
+│   ├── cohere-transcribe-2.0-nano-8bit/   # ~542 MB · 16 GB 맥 추천 초경량 8-bit STT
+│   ├── cohere-transcribe-2.0-nano-bf16/   # ~899 MB · 표준 BF16 초고속 STT
 │   └── cohere-transcribe-2.0-bf16/        # ~4.0 GB · 고정밀 2B 옵션 (메뉴바에서 실시간 전환)
 └── translate/
-    └── translategemma-4b-it-4bit/         # ~2.1 GB · 기본 번역 모델 (ON/OFF 토글 · 끄면 즉시 메모리 해제)
+    ├── HY-MT1.5-1.8B-4bit/                # ~970 MB · 16 GB 초경량 전용 번역 모델 (로그인 불필요)
+    ├── Qwen3-1.7B-4bit/                   # ~1.0 GB · Apache-2.0 초경량 번역 대안 (로그인 불필요)
+    └── translategemma-4b-it-4bit/         # ~2.1 GB · 고품질 4B 번역 모델 (게이트 · ON/OFF 시 즉시 해제)
 ```
 
 ### 원하는 모델로 교체·추가하는 법
@@ -66,7 +69,8 @@ GhostSub은 **오디오 캡처(Swift)** · **VAD(`Silero VAD`)** · **STT(`mlx-a
 | **번역 첫 글자 출력 (TTFT)** | **176 – 288 ms** |
 | **번역 문장 완료 평균 / 최대** | **558 ms** / 750 ms |
 | **전체 MLX GPU 점유율 (쉬지 않는 연속 발화 기준)** | **39.1%** *(5.86초 연산 / 15.0초 오디오)* |
-| **통합 메모리 점유 (STT + 번역)** | **~3.5 GB** *(STT 단독 시 ~1.1 GB)* |
+| **통합 메모리 점유 (32 GB 표준 프리셋)** | **~3.6 GB** *(STT 단독 / 절전 대기 시 ~1.1 GB)* |
+| **통합 메모리 점유 (16 GB 초경량 프리셋 · Nano 8-bit + HY-MT 1.8B)** | **~1.78 GB** *(피크 ~1.96 GB, 표준 대비 51%↓)* |
 | **외부 API 비용** | **0원 (100% 오프라인 실행)** |
 
 ---
@@ -88,21 +92,32 @@ uv pip install --python .venv/bin/python -e .
 
 ### 2. 로컬 모델 다운로드 (`~/Models`)
 ```bash
-# 필수: Silero VAD (2 MB) + Cohere Transcribe 2.0 Nano (~940 MB)
-.venv/bin/python scripts/setup_models.py
+# 방법 A (16 GB 맥미니·맥북 추천 — 총 ~1.5 GB, HF 로그인 불필요):
+.venv/bin/python scripts/setup_models.py --preset 16gb
 
-# 선택 (실시간 번역용): TranslateGemma 4B 4-bit (~2.1 GB)
+# 방법 B (기기 RAM 자동 감지: 18 GB 이하 -> 16gb 프리셋, 이상 -> standard):
+.venv/bin/python scripts/setup_models.py --preset auto
+
+# 방법 C (고품질 TranslateGemma 4B — HF 로그인 및 Gemma 약관 동의 필요):
 # 1) https://huggingface.co/google/translategemma-4b-it 에서 Gemma 라이선스 동의
 # 2) 터미널에서 1회 로그인 후 다운로드:
 .venv/bin/hf auth login
-.venv/bin/python scripts/setup_models.py --with-translate
-```
-*(번역 모델을 설치하지 않아도 원문 실시간 자막 모드로 즉시 실행됩니다.)*
+.venv/bin/python scripts/setup_models.py --preset standard --with-translate
 
-### 3. 네이티브 macOS 앱 빌드 및 실행
+# 설치된 모델 및 디스크 용량 확인:
+.venv/bin/python scripts/setup_models.py --list
+```
+*(번역 모델을 설치하지 않아도 원문 실시간 자막 모드로 즉시 실행됩니다. 16 GB 이하 맥에서는 최초 실행 시 16 GB 프리셋이 자동 적용되며, 메뉴 바에서 원클릭으로 언제든 전환할 수 있습니다.)*
+
+### 3. 네이티브 macOS 앱 빌드 및 설치
 ```bash
+# 로컬 빌드 및 실행
 ./scripts/build_app.sh
 open build/GhostSub.app
+
+# 또는 빌드와 동시에 /Applications/GhostSub.app에 설치
+./scripts/build_app.sh --install
+open -a GhostSub
 ```
 
 최초 실행 시 **시스템 오디오 녹음** 권한을 허용해 주세요:
@@ -130,5 +145,7 @@ open build/GhostSub.app
 | 모델 | 역할 | 원본 라이선스 |
 | :--- | :--- | :--- |
 | `mlx-community/silero-vad` | 음성 활동 감지 (VAD) | **MIT License** |
-| `mlx-community/cohere-transcribe-2.0-nano-bf16` / `2.0-bf16` | 음성 인식 (STT) | **Apache-2.0 License** |
-| `mlx-community/translategemma-4b-it-4bit` (`google/translategemma-4b-it`) | 신경망 번역 | **Gemma Terms of Use** *(게이트 모델 · 사용자 직접 약관 동의 필요)* |
+| `mlx-community/cohere-transcribe-2.0-nano-8bit` / `nano-bf16` / `2.0-bf16` | 음성 인식 (STT) | **Apache-2.0 License** |
+| `mlx-community/translategemma-4b-it-4bit` (`google/translategemma-4b-it`) | 신경망 번역 (4B) | **Gemma Terms of Use** *(게이트 모델 · 사용자 직접 약관 동의 필요)* |
+| `mlx-community/HY-MT1.5-1.8B-4bit` (`tencent/HY-MT1.5-1.8B`) | 초경량 번역 (1.8B) | **Tencent HY Community License / CC-BY-NC-ND 4.0** *(비상업적·지역 약관 확인 필요)* |
+| `mlx-community/Qwen3-1.7B-4bit` (`Qwen/Qwen3-1.7B`) | 초경량 번역 대안 (1.7B) | **Apache-2.0 License** |

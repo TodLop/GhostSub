@@ -73,6 +73,23 @@ Benchmarked on 15 seconds of continuous rapid Japanese broadcast speech (`cohere
 | **Active Unified Memory (16 GB Preset · Nano 8-bit + HY-MT 1.8B)** | **~1.78 GB** *(peak ~1.96 GB, -51% vs Standard)* |
 | **Cloud / API Cost** | **$0 (100% Offline)** |
 
+### Live App Resource Optimization (Before vs After · 10s Active Video Playback)
+
+Measured live with macOS `top` / `footprint` (`phys_footprint`) and `IOAccelerator` GPU stats on Apple M4 (10-core CPU, 32 GB RAM) while actively captioning & translating live video audio:
+
+| Live Metric (10s avg) | Initial Baseline | Optimized (`32 GB` Preset) | Optimized (`16 GB` Preset) | Reduction vs Baseline |
+| :--- | :---: | :---: | :---: | :---: |
+| **Combined Physical Memory (`phys_footprint`)** | 3,642 MB | 3,603 MB | **1,987 MB** *(worker 1,877 MB)* | **-45.4%** |
+| **Python MLX Worker CPU** *(1 core = 100%)* | 28.0% | 22.0% | **20.6%** *(~2.1% of 10 cores)* | **-26.4%** |
+| **System GPU Utilization** *(incl. video playback)* | 97.1% | 70.7% | **68.5%** | **-28.6%p** |
+| **System GPU Memory (`GPUInUse`) avg / peak** | 6,224 MB / 7,889 MB | 2,842 MB / 4,204 MB | **1,874 MB / 2,863 MB** | **-70% avg / -64% peak** |
+
+Key optimizations behind these reductions:
+- **Pure-NumPy CPU Silero VAD (`0.162 ms/frame`)**: Eliminates 31 Hz GPU wakeups and MLX cross-thread scheduler contention (numerically identical within `7.08e-8`).
+- **MLX Metal Cache Limit & Auto-Sleep**: Caps Metal buffer cache (`256 MB` standard / `128 MB` eco), trims cache after 10s silence, and auto-unloads the translator after 30s pause or 3m silence.
+- **16 GB Quantized Model Preset**: Swaps BF16 STT + 4B translator (`3.02 GB` weights) for `Cohere Nano 8-bit` + `HY-MT 1.8B 4-bit` (`1.51 GB` weights, `-50%`).
+- **Higher-Accuracy Full-Sentence Translation**: Fixes double-`<bos>` KV prefix cache tokenization in TranslateGemma, relaxes VAD pause/length limits (`0.65s / 7.5s`), and coalesces mid-sentence pauses before translating.
+
 ---
 
 ## Quick Start

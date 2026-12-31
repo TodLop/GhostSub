@@ -139,8 +139,123 @@ private final class DraggableScrollView: NSScrollView {
     }
 }
 
+private extension NSView {
+    /// Tells a click from a drag. Moving more than 3 pt drags the panel as before and returns false.
+    func isClick(startingWith event: NSEvent) -> Bool {
+        guard let window else { return false }
+        while let next = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if next.type == .leftMouseUp { return true }
+            let dx = next.locationInWindow.x - event.locationInWindow.x
+            let dy = next.locationInWindow.y - event.locationInWindow.y
+            if dx * dx + dy * dy > 9 {
+                window.performDrag(with: event)
+                return false
+            }
+        }
+        return false
+    }
+}
+
+/// One held subtitle, shown above the live rows with the original and its translation side by side.
+/// It keeps its own copy of the text, so it stays after the line leaves the 100-turn history.
+final class PinnedLineView: NSView {
+    private let originalLabel = NSTextField(wrappingLabelWithString: "")
+    private let translationLabel = NSTextField(wrappingLabelWithString: "")
+    private let divider = NSView()
+    private let releaseBtn = NSButton()
+    private var translation = ""
+    var fontSize: CGFloat = 24 { didSet { applyFont() } }
+    var onRelease: (() -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 9
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.13).cgColor
+        for label in [originalLabel, translationLabel] {
+            label.isSelectable = true  // Held so it can be read and copied
+            label.drawsBackground = false
+            label.lineBreakMode = .byWordWrapping
+            label.maximumNumberOfLines = 0
+            addSubview(label)
+        }
+        originalLabel.textColor = NSColor(calibratedWhite: 0.88, alpha: 1)
+        translationLabel.textColor = .white
+        divider.wantsLayer = true
+        divider.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.25).cgColor
+        addSubview(divider)
+
+        releaseBtn.isBordered = false
+        releaseBtn.image = NSImage(systemSymbolName: "pin.slash.fill", accessibilityDescription: "붙잡은 자막 놓기")
+        releaseBtn.contentTintColor = NSColor.white.withAlphaComponent(0.8)
+        releaseBtn.toolTip = "붙잡은 자막 놓기"
+        releaseBtn.target = self
+        releaseBtn.action = #selector(releaseClicked)
+        addSubview(releaseBtn)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    @objc private func releaseClicked() { onRelease?() }
+
+    func set(original: String, translation: String, fontSize: CGFloat) {
+        self.translation = translation
+        originalLabel.stringValue = original
+        translationLabel.stringValue = translation
+        translationLabel.isHidden = translation.isEmpty
+        divider.isHidden = translation.isEmpty
+        self.fontSize = fontSize
+    }
+
+    private func applyFont() {
+        let size = max(13, round(fontSize * 0.72))
+        originalLabel.font = .systemFont(ofSize: size, weight: .medium)
+        translationLabel.font = .systemFont(ofSize: size, weight: .semibold)
+        needsLayout = true
+    }
+
+    private let pad: CGFloat = 11, gap: CGFloat = 12, button: CGFloat = 22
+
+    /// Side by side when both columns stay readable, stacked on a narrow panel.
+    private func frames(width: CGFloat) -> (NSRect, NSRect, NSRect, CGFloat) {
+        let inner = max(120, width - pad * 2 - button - 4)
+        let height = { (label: NSTextField, w: CGFloat) -> CGFloat in
+            ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 10_000)).height ?? 0)
+        }
+        if translation.isEmpty {
+            let h = height(originalLabel, inner)
+            return (NSRect(x: pad, y: 7, width: inner, height: h), .zero, .zero, h + 14)
+        }
+        if width < 440 {
+            let h1 = height(originalLabel, inner), h2 = height(translationLabel, inner)
+            return (NSRect(x: pad, y: 7, width: inner, height: h1), NSRect(x: pad, y: 7 + h1 + 9, width: inner, height: h2),
+                    NSRect(x: pad, y: 7 + h1 + 4, width: inner, height: 1), h1 + h2 + 23)
+        }
+        let col = floor((inner - gap * 2) / 2)
+        let h1 = height(originalLabel, col), h2 = height(translationLabel, col), h = max(h1, h2)
+        return (NSRect(x: pad, y: 7, width: col, height: h1), NSRect(x: pad + col + gap * 2, y: 7, width: col, height: h2),
+                NSRect(x: pad + col + gap, y: 9, width: 1, height: h - 4), h + 14)
+    }
+
+    override var isFlipped: Bool { true }
+
+    func height(for width: CGFloat) -> CGFloat { frames(width: width).3 }
+
+    override func layout() {
+        super.layout()
+        let (a, b, line, _) = frames(width: bounds.width)
+        originalLabel.frame = a
+        translationLabel.frame = b
+        divider.frame = line
+        releaseBtn.frame = NSRect(x: bounds.width - button - 6, y: 5, width: button, height: button)
+    }
+}
+
 private final class TurnRowView: NSView {
     let entryId: Int
+    var onClick: ((Int) -> Void)?
     let separator = NSView()
     let primaryLabel = NSTextField(wrappingLabelWithString: "")
     let secondaryLabel = NSTextField(wrappingLabelWithString: "")
@@ -196,6 +311,15 @@ private final class TurnRowView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) not supported")
+    }
+
+    // The row takes the click itself. A drag still moves the panel, and the first click works while another app is active.
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { if onClick != nil { addCursorRect(bounds, cursor: .pointingHand) } }
+    override func mouseDown(with event: NSEvent) {
+        if isClick(startingWith: event) { onClick?(entryId) }
     }
 
     func update(
@@ -259,6 +383,9 @@ final class SubtitleOverlayView: NSView {
     private let turnsStack = NSStackView()
     private var docMinHeightConstraint: NSLayoutConstraint?
 
+    private let pinnedView = PinnedLineView()
+    private var pinnedHeight: NSLayoutConstraint?
+    private(set) var pinnedExtra: CGFloat = 0
     private let jumpLatestBtn = NSButton()
     private let resizeHint = NSTextField(labelWithString: "⋱")
 
@@ -272,6 +399,10 @@ final class SubtitleOverlayView: NSView {
     var onToggleSettings: ((NSView) -> Void)?
     var onLockClickThrough: (() -> Void)?
     var onQuit: (() -> Void)?
+    var onPickLine: ((Int) -> Void)?
+    var onReleaseLine: (() -> Void)?
+    /// The held line needs this much more height than before. The panel grows upward so the live rows keep their place.
+    var onPinnedResize: ((CGFloat) -> Void)?
 
     private var currentFontSize: CGFloat = 24
     private var currentBgAlpha: CGFloat = 0.72
@@ -312,6 +443,8 @@ final class SubtitleOverlayView: NSView {
             lastLayoutHeight = bounds.height
             if widthChanged {
                 refreshRowStylesAndContent()
+                // The held line may resize the panel, which must not happen inside a layout pass
+                DispatchQueue.main.async { [weak self] in self?.fitPinned() }
             }
             if !userScrolledUp {
                 scrollToBottom()
@@ -596,6 +729,13 @@ final class SubtitleOverlayView: NSView {
             object: scrollView.contentView
         )
 
+        pinnedView.translatesAutoresizingMaskIntoConstraints = false
+        pinnedView.isHidden = true
+        pinnedView.onRelease = { [weak self] in self?.onReleaseLine?() }
+        addSubview(pinnedView)
+        let pinnedH = pinnedView.heightAnchor.constraint(equalToConstant: 0)
+        pinnedHeight = pinnedH
+
         documentView.translatesAutoresizingMaskIntoConstraints = false
         turnsStack.orientation = .vertical
         turnsStack.alignment = .centerX
@@ -624,7 +764,11 @@ final class SubtitleOverlayView: NSView {
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            scrollView.topAnchor.constraint(equalTo: toolbarStack.bottomAnchor, constant: 4),
+            pinnedView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            pinnedView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            pinnedView.topAnchor.constraint(equalTo: toolbarStack.bottomAnchor, constant: 4),
+            pinnedH,
+            scrollView.topAnchor.constraint(equalTo: pinnedView.bottomAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
 
             documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
@@ -674,6 +818,10 @@ final class SubtitleOverlayView: NSView {
     func applyFontSize(_ size: CGFloat) {
         currentFontSize = max(14, min(52, size))
         refreshRowStylesAndContent()
+        if !pinnedView.isHidden {
+            pinnedView.fontSize = currentFontSize
+            fitPinned()
+        }
         if !userScrolledUp { scrollToBottom() }
     }
 
@@ -726,6 +874,25 @@ final class SubtitleOverlayView: NSView {
             : NSColor(calibratedWhite: 0.75, alpha: 0.6).cgColor
     }
 
+    /// Shows one held line, or removes it when `line` is nil.
+    func setPinned(_ line: SubtitleEntry?) {
+        pinnedView.isHidden = line == nil
+        if let line {
+            pinnedView.set(original: line.original, translation: line.translation, fontSize: currentFontSize)
+        }
+        fitPinned()
+    }
+
+    private func fitPinned() {
+        let height = pinnedView.isHidden ? 0 : pinnedView.height(for: bounds.width - 24)
+        let extra = height > 0 ? height + 6 : 0
+        guard abs(extra - pinnedExtra) > 0.5 else { return }
+        let delta = extra - pinnedExtra
+        pinnedExtra = extra
+        pinnedHeight?.constant = height
+        onPinnedResize?(delta)
+    }
+
     func updateBanner(primary: String, secondary: String) {
         updateRows([RenderedRow(id: -1, primary: primary, secondary: secondary, isPartial: false)])
     }
@@ -748,6 +915,10 @@ final class SubtitleOverlayView: NSView {
             // Append newly added rows in order
             for id in newIds where rowViewsById[id] == nil {
                 let rowView = TurnRowView(entryId: id)
+                if id >= 0 {  // Status banners are not subtitles
+                    rowView.onClick = { [weak self] in self?.onPickLine?($0) }
+                    rowView.toolTip = "눌러서 이 줄 붙잡아두기"
+                }
                 rowViewsById[id] = rowView
                 turnsStack.addArrangedSubview(rowView)
                 NSLayoutConstraint.activate([

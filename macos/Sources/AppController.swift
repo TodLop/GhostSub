@@ -47,9 +47,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     // Rolling multi-turn subtitle history (oldest -> newest)
     private var entries: [SubtitleEntry] = []
 
+    // One subtitle held on screen. A copy, so it stays after the line leaves the history. Memory only, like the history
+    private var pinned: SubtitleEntry?
+    private var pinnedGrowth: CGFloat = 0
+
     // Menu items needing dynamic updates
     private var lockMenuItem: NSMenuItem!
     private var pauseMenuItem: NSMenuItem!
+    private var pinMenuItem: NSMenuItem!
     private var hardwareInfoMenuItem: NSMenuItem!
     private var preset16GBMenuItem: NSMenuItem!
     private var preset32GBMenuItem: NSMenuItem!
@@ -126,7 +131,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     private func savePanelFrame() {
-        defaults.set(NSStringFromRect(panel.frame), forKey: "panelFrame")
+        var frame = panel.frame
+        frame.size.height -= pinnedGrowth  // The held line is gone after a restart
+        defaults.set(NSStringFromRect(frame), forKey: "panelFrame")
     }
 
     private func defaultBottomCenterFrame() -> NSRect {
@@ -229,6 +236,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         lockMenuItem = NSMenuItem(title: "클릭 통과 잠금 (유튜브 버튼 클릭)", action: #selector(menuToggleLock), keyEquivalent: "l")
         lockMenuItem.target = self
         menu.addItem(lockMenuItem)
+
+        pinMenuItem = NSMenuItem(title: "지금 자막 붙잡아두기", action: #selector(menuTogglePin), keyEquivalent: "b")
+        pinMenuItem.target = self
+        menu.addItem(pinMenuItem)
 
         let clearHistory = NSMenuItem(title: "자막 기록 비우기", action: #selector(menuClearHistory), keyEquivalent: "k")
         clearHistory.target = self
@@ -422,6 +433,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             guard let self else { return }
             self.setClickThroughLocked(!self.isClickThroughLocked)
         }
+        overlayView.onPickLine = { [weak self] id in
+            guard let self else { return }
+            // Pressing the held line again lets it go
+            self.pin(self.pinned?.id == id ? nil : self.entries.last { $0.id == id })
+        }
+        overlayView.onReleaseLine = { [weak self] in self?.pin(nil) }
+        overlayView.onPinnedResize = { [weak self] delta in self?.growPanel(by: delta) }
         overlayView.onQuit = { NSApplication.shared.terminate(nil) }
 
         settingsVC.onToggleAutoPreset = { [weak self] enabled in self?.setAutoPresetEnabled(enabled) }
@@ -528,6 +546,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             if let idx = entries.lastIndex(where: { $0.id == event.utteranceId }) {
                 entries[idx].original = event.text
                 entries[idx].isPartial = !event.isFinal
+                refreshPinned(from: entries[idx])
             } else {
                 entries.append(
                     SubtitleEntry(
@@ -550,6 +569,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 if event.isFinal {
                     entries[idx].isPartial = false
                 }
+                refreshPinned(from: entries[idx])
                 renderCurrentSubtitles()
             }
 
@@ -588,6 +608,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             }
         }
         overlayView.updateRows(rows)
+    }
+
+    // MARK: - Held line
+
+    private func pin(_ entry: SubtitleEntry?) {
+        pinned = entry
+        overlayView.setPinned(entry)
+        pinMenuItem.title = entry == nil ? "지금 자막 붙잡아두기" : "붙잡은 자막 놓기"
+    }
+
+    /// A line held while it is still being spoken or translated keeps filling in.
+    private func refreshPinned(from entry: SubtitleEntry) {
+        guard pinned?.id == entry.id else { return }
+        pinned = entry
+        overlayView.setPinned(entry)
+    }
+
+    /// Grows the panel upward so the live rows stay where they were, and gives back only what it took.
+    private func growPanel(by delta: CGFloat) {
+        var frame = panel.frame
+        let change = delta > 0 ? min(delta, max(0, panel.maxSize.height - frame.height)) : -min(-delta, pinnedGrowth)
+        pinnedGrowth += change
+        frame.size.height += change
+        if change > 0, let top = panel.screen?.visibleFrame.maxY, frame.maxY > top {
+            frame.origin.y -= frame.maxY - top
+        }
+        panel.setFrame(frame, display: true)
     }
 
     // MARK: - Actions
@@ -706,11 +753,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     @objc private func menuTogglePause() { togglePause() }
+    @objc private func menuTogglePin() { pin(pinned == nil ? entries.last : nil) }
     @objc private func menuToggleLock() { setClickThroughLocked(!isClickThroughLocked) }
     @objc private func menuToggleTranslate() { toggleTranslate() }
 
     @objc private func menuClearHistory() {
         entries.removeAll()
+        pin(nil)
         worker.sendControl(["cmd": "clear"])
         showStatusBanner("자막 기록을 비웠습니다", secondary: "새 발화가 감지되면 표시됩니다")
     }
